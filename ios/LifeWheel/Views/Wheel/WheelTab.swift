@@ -9,6 +9,11 @@ struct WheelTab: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if let problem = model.storeProblem {
+                        Banner {
+                            Text(problem).foregroundStyle(Palette.acc)
+                        }
+                    }
                     if let error = model.loadError {
                         ErrorBanner(text: error) { Task { await model.reload() } }
                     }
@@ -30,13 +35,13 @@ struct WheelTab: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        model.showAccount = true
+                        model.showData = true
                     } label: {
-                        Image(systemName: "person.crop.circle")
+                        Image(systemName: "externaldrive")
                             .imageScale(.large)
                             .frame(minWidth: Metrics.minTouch, minHeight: Metrics.minTouch)
                     }
-                    .accessibilityLabel("Account")
+                    .accessibilityLabel("Data")
                 }
             }
             .refreshable { await model.reload() }

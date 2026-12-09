@@ -1,88 +1,84 @@
 import Foundation
 import LifeWheelCore
 
-/// The signed-in user, as the app needs it.
-struct AuthUser: Equatable, Sendable {
-    let id: String
-    let email: String?
-    /// "email", "apple", "google", or "demo".
-    let provider: String
-}
-
-enum SignUpResult: Sendable {
-    case signedIn
-    /// Supabase requires the address to be confirmed first.
-    case confirmEmail
-}
-
 struct LoadedData: Sendable {
     /// All areas, including archived ones (the tree filters them).
     var areas: [Area]
     var checkIns: [CheckIn]
 }
 
-/// Authentication. Implemented by `SupabaseBackend` and `DemoBackend`.
-protocol AuthBackend: AnyObject, Sendable {
-    var isDemo: Bool { get }
-    /// Emits the current user (or nil) now and on every change.
-    func authUpdates() -> AsyncStream<AuthUser?>
-    func signInWithApple(idToken: String, rawNonce: String) async throws
-    func signInWithGoogle() async throws
-    func signIn(email: String, password: String) async throws
-    func signUp(email: String, password: String) async throws -> SignUpResult
-    func sendPasswordReset(email: String) async throws
-    func sendEmailCode(email: String) async throws
-    func verifyEmailCode(email: String, code: String) async throws
-    func updatePassword(_ password: String) async throws
-    /// Completes an auth redirect (`lifewheel://auth-callback?...`).
-    func handleOpenURL(_ url: URL) async throws
-    func signOut() async throws
-    /// `rpc('delete_my_account')`, then sign out.
-    func deleteAccount() async throws
+/// Where the data lives, for the Data screen.
+enum StorageKind: Equatable, Sendable {
+    /// In memory only (demo mode and previews).
+    case demo
+    /// On this device only.
+    case device
+    /// On this device and synced with the person's iCloud (CloudKit private database).
+    case iCloud
 }
 
-/// The data calls of spec section 2. Implemented by `SupabaseBackend` and `DemoBackend`.
-protocol DataRepository: AnyObject, Sendable {
+/// The stored data and its operations (spec section 2). Each call is atomic.
+/// Implemented by `LocalBackend` (SwiftData) and `DemoBackend` (in memory).
+protocol Backend: AnyObject, Sendable {
+    var storage: StorageKind { get }
+
     func loadAll() async throws -> LoadedData
-    /// `save_check_in`; `id == nil` creates a check-in. Returns its id.
+    /// Saves a new check-in (`id == nil`) or replaces the date, reflection and items of an existing
+    /// one, keeping its id and createdAt. Returns its id.
     func saveCheckIn(id: String?, date: String, reflection: String, items: [SaveItem]) async throws -> String
-    func deleteCheckIn(id: String) async throws
+    /// Deletes a check-in and returns the record as it was, for undo (nil if it did not exist).
+    func deleteCheckIn(id: String) async throws -> ExportCheckIn?
+    /// Undo of a delete: puts the same record back (same id, createdAt and items).
+    func restoreCheckIn(_ record: ExportCheckIn) async throws
     func addArea(name: String, parentId: String?, sortOrder: Int, defaultImportance: Int) async throws -> Area
     func renameArea(id: String, name: String) async throws
     func setSortOrder(id: String, sortOrder: Int) async throws
-    /// `set_area_archived`: archives or restores the whole branch.
-    func setArchived(id: String, archived: Bool) async throws
+    /// Archives the area and its whole subtree; returns the ids it archived (those not archived already).
+    func archiveArea(id: String) async throws -> [String]
+    /// Undo of `archiveArea`: clears `archivedAt` on exactly these areas.
+    func unarchiveAreas(ids: [String]) async throws
+    /// Every stored record, archived areas included (spec section 2.1).
+    func exportAll() async throws -> ExportFile
+    /// Replaces all stored data with the file's records in one transaction.
+    func replaceAll(with file: ExportFile) async throws
+    /// Deletes every area and check-in.
+    func eraseAll() async throws
 }
 
-typealias Backend = AuthBackend & DataRepository
+enum BackendError: Error {
+    case notFound
+}
 
-/// Errors shown to people in plain words.
-enum FriendlyError {
-    static func message(_ error: Error, fallback: String) -> String {
-        let text = String(describing: error).lowercased()
-        if text.contains("otp") && (text.contains("expired") || text.contains("invalid")) || text.contains("token has expired") {
-            return "That code is wrong or has expired."
+/// Shared helpers for the backends.
+enum Records {
+    /// The current time as an export timestamp ("2026-12-09T18:30:00Z").
+    static func now() -> String { ExportCodec.timestamp(Date()) }
+
+    /// A new record id (UUID string, as in the export file).
+    static func newId() -> String { UUID().uuidString.lowercased() }
+
+    /// The items of a save: notes trimmed, empty notes dropped.
+    static func items(_ items: [SaveItem]) -> [ExportItem] {
+        items.map { i in
+            let note = i.note?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return ExportItem(areaId: i.areaId, score: i.score, importance: i.importance,
+                              note: (note?.isEmpty ?? true) ? nil : note)
         }
-        if text.contains("invalid login credentials") { return "That email and password don't match." }
-        if text.contains("user already registered") { return "There is already an account with that email. Sign in instead." }
-        if text.contains("password should be") || text.contains("weak password") || text.contains("weak_password") {
-            return "Choose a longer password (at least 6 characters)."
-        }
-        if text.contains("email not confirmed") { return "Confirm your email first: check your inbox for the link." }
-        if text.contains("rate limit") || text.contains("over_email_send_rate_limit") || text.contains("429") {
-            return "Too many attempts. Wait a minute and try again."
-        }
-        if let urlError = error as? URLError, urlError.code == .notConnectedToInternet {
-            return "You're offline. Check your connection and try again."
-        }
-        return fallback
     }
 
-    /// True when the person cancelled a system sign-in sheet.
-    static func isCancellation(_ error: Error) -> Bool {
-        let ns = error as NSError
-        if ns.domain == "com.apple.AuthenticationServices.WebAuthenticationSession" && ns.code == 1 { return true }
-        if ns.domain == "com.apple.AuthenticationServices.AuthorizationError" && ns.code == 1001 { return true }
-        return error is CancellationError
+    /// `id` and every area below it (whatever their archived state), cycle-safe.
+    static func subtree(of id: String, in areas: [(id: String, parentId: String?)]) -> Set<String> {
+        var ids: Set<String> = [id]
+        var changed = true
+        while changed {
+            changed = false
+            for a in areas where !ids.contains(a.id) {
+                if let p = a.parentId, ids.contains(p) {
+                    ids.insert(a.id)
+                    changed = true
+                }
+            }
+        }
+        return ids
     }
 }

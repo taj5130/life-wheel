@@ -19,9 +19,6 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
 
 packages:
-  Supabase:
-    url: https://github.com/supabase/supabase-swift
-    exactVersion: 2.55.8
   LifeWheelCore:
     path: LifeWheelCore
 
@@ -34,20 +31,21 @@ targets:
       - path: LifeWheel
         excludes:
           - "Info.plist"
-          - "LifeWheel.entitlements"
+          - "*.entitlements"
     dependencies:
       - package: LifeWheelCore
         product: LifeWheelCore
-      - package: Supabase
-        product: Supabase
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.lifewheel.app
+        # Default com.lifewheel.app; override LIFEWHEEL_BUNDLE_ID in Config/Local.xcconfig.
+        PRODUCT_BUNDLE_IDENTIFIER: $(LIFEWHEEL_BUNDLE_ID)
         PRODUCT_NAME: LifeWheel
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_PREVIEWS: YES
         CODE_SIGN_STYLE: Automatic
+        # Empty unless ICLOUD_SYNC = YES (see Config/Base.xcconfig and README, "iCloud sync").
+        CODE_SIGN_ENTITLEMENTS: $(LIFEWHEEL_ENTITLEMENTS)
     info:
       path: LifeWheel/Info.plist
       properties:
@@ -61,18 +59,11 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
-        # Filled from Config/Secrets.xcconfig (see README). Empty -> the app runs in demo mode.
-        SupabaseURL: $(SUPABASE_URL)
-        SupabaseAnonKey: $(SUPABASE_ANON_KEY)
-        CFBundleURLTypes:
-          - CFBundleURLName: com.lifewheel.app.auth
-            CFBundleURLSchemes:
-              - lifewheel
-    entitlements:
-      path: LifeWheel/LifeWheel.entitlements
-      properties:
-        com.apple.developer.applesignin:
-          - Default
+        # "YES" when built with iCloud sync (Config: ICLOUD_SYNC). Read in App/AppConfig.swift.
+        LifeWheelICloudSync: $(ICLOUD_SYNC)
+        # CloudKit delivers sync changes as silent pushes.
+        UIBackgroundModes:
+          - remote-notification
 
 schemes:
   LifeWheel:

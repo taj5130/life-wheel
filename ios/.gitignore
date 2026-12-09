@@ -2,7 +2,8 @@
 LifeWheel.xcodeproj/
 LifeWheel/Info.plist
 LifeWheel/LifeWheel.entitlements
-# Secrets (also listed in the repository's .gitignore)
+# Personal build settings (team, bundle id, iCloud). Secrets.xcconfig is the old Supabase file.
+Config/Local.xcconfig
 Config/Secrets.xcconfig
 # SwiftPM
 LifeWheelCore/.build/

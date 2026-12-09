@@ -1,9 +1,20 @@
-// Shared build settings for the LifeWheel app target (both Debug and Release).
-// Your Supabase URL and anon key live in Secrets.xcconfig, which is gitignored.
-// "#include?" makes it optional: without it the values are empty and the app runs in demo mode.
+// Shared build settings for the LifeWheel app target (Debug and Release).
+// Personal settings go in Local.xcconfig (same folder, gitignored, optional):
+//   cp Config/Local.example.xcconfig Config/Local.xcconfig
+// Without it the app builds with a free Apple ID, stores data on the device only, and has no iCloud sync.
 
-SUPABASE_URL =
-SUPABASE_ANON_KEY =
+// Your Apple Developer team ID (10 characters). Xcode can also pick the team in Signing & Capabilities.
 DEVELOPMENT_TEAM =
 
-#include? "Secrets.xcconfig"
+// Bundle id. With a free Apple ID you may need a unique one (e.g. com.yourname.lifewheel).
+LIFEWHEEL_BUNDLE_ID = com.lifewheel.app
+
+// iCloud sync through CloudKit: YES or NO. YES needs a paid Apple Developer account (see README).
+ICLOUD_SYNC = NO
+
+#include? "Local.xcconfig"
+
+// ICLOUD_SYNC = YES signs the app with LifeWheel/iCloud.entitlements; NO signs it with none.
+LIFEWHEEL_ENTITLEMENTS_YES = LifeWheel/iCloud.entitlements
+LIFEWHEEL_ENTITLEMENTS_NO =
+LIFEWHEEL_ENTITLEMENTS = $(LIFEWHEEL_ENTITLEMENTS_$(ICLOUD_SYNC))

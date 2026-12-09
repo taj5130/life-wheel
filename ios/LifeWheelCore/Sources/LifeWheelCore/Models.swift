@@ -54,7 +54,7 @@ public struct CheckIn: Identifiable, Hashable, Codable, Sendable {
     }
 }
 
-/// One row of the `save_check_in` payload (`p_items`).
+/// One item of a check-in being saved (spec section 2, "Save check-in").
 public struct SaveItem: Hashable, Sendable {
     public var areaId: String
     public var score: Int?

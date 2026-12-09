@@ -7,89 +7,69 @@ enum AppTab: Hashable {
     case wheel, checkIn, history, areas
 }
 
-enum AuthState: Equatable {
-    case loading
-    case signedOut
-    case signedIn(AuthUser)
-}
-
 struct ToastMessage: Identifiable {
     let id = UUID()
     let text: String
     let undo: (@MainActor () -> Void)?
 }
 
-/// App-wide state: auth, the loaded areas and check-ins, navigation and the check-in draft.
+/// App-wide state: the loaded areas and check-ins, navigation, the check-in draft and the Data screen.
 @MainActor
 @Observable
 final class AppModel {
     let backend: any Backend
 
-    var auth: AuthState = .loading
     private(set) var allAreas: [Area] = []
     /// Sorted by date, then createdAt.
     private(set) var checkIns: [CheckIn] = []
     private(set) var tree = AreaTree([])
     private(set) var hasLoaded = false
     var isLoading = false
-    var loadError: String?
+    var loadError: String? = nil
+    /// Set when the on-device store could not be opened (the app then runs on an empty store in memory).
+    private(set) var storeProblem: String? = nil
 
     var tab: AppTab = .wheel
     /// The level shown on the Wheel tab (nil = all areas).
-    var wheelScope: String?
+    var wheelScope: String? = nil
     /// The level shown in History › Trends.
-    var trendsScope: String?
+    var trendsScope: String? = nil
     /// A past check-in shown on the wheel (from History), or nil for the latest.
-    var viewingId: String?
+    var viewingId: String? = nil
 
-    var draft: CheckInDraft?
+    var draft: CheckInDraft? = nil
     /// The draft has unsaved changes.
     var draftDirty = false
     var isSaving = false
 
-    var toast: ToastMessage?
-    var showAccount = false
-    /// Set after a password-reset link signs the person in.
-    var needsNewPassword = false
+    var toast: ToastMessage? = nil
+    /// The Data screen (export, import, erase) is open.
+    var showData = false
+    /// When the last export was written, or nil.
+    private(set) var lastExportAt: Date? = nil
     /// A newly added area whose name field should take focus.
-    var pendingFocusAreaId: String?
+    var pendingFocusAreaId: String? = nil
 
-    @ObservationIgnored private var authTask: Task<Void, Never>?
-    private let resetFlagKey = "lifewheel.passwordResetRequestedAt"
+    @ObservationIgnored private var started = false
 
     init(backend: any Backend) {
         self.backend = backend
+        let t = UserDefaults.standard.double(forKey: AppConfig.lastExportKey)
+        lastExportAt = t > 0 ? Date(timeIntervalSince1970: t) : nil
+        if let local = backend as? LocalBackend, local.openFailed {
+            storeProblem = "Could not open your saved data. Changes made now will not be kept."
+        }
     }
 
-    // MARK: - Auth
-
+    /// Loads the stored data once, at launch.
     func start() {
-        guard authTask == nil else { return }
-        let updates = backend.authUpdates()
-        authTask = Task { [weak self] in
-            for await user in updates {
-                guard let self else { return }
-                await self.applyAuth(user)
-            }
-        }
+        guard !started else { return }
+        started = true
+        Task { await reload() }
     }
 
-    private func applyAuth(_ user: AuthUser?) async {
-        guard let user else {
-            if auth != .signedOut { clearData() }
-            auth = .signedOut
-            return
-        }
-        let sameUser: Bool
-        if case let .signedIn(current) = auth, current.id == user.id { sameUser = true } else { sameUser = false }
-        auth = .signedIn(user)
-        if !sameUser {
-            clearData()
-            await reload()
-        }
-    }
-
-    private func clearData() {
+    /// Forgets everything shown and loaded (after an import or erase); the caller reloads.
+    private func resetState() {
         allAreas = []
         checkIns = []
         tree = AreaTree([])
@@ -99,52 +79,8 @@ final class AppModel {
         viewingId = nil
         draft = nil
         draftDirty = false
-        tab = .wheel
-        showAccount = false
-    }
-
-    var currentUser: AuthUser? {
-        if case let .signedIn(user) = auth { return user }
-        return nil
-    }
-
-    func handleOpenURL(_ url: URL) async {
-        guard url.scheme == "lifewheel" else { return }
-        do {
-            try await backend.handleOpenURL(url)
-            let isRecovery = url.absoluteString.contains("type=recovery") || resetRequestedRecently
-            if isRecovery {
-                UserDefaults.standard.removeObject(forKey: resetFlagKey)
-                needsNewPassword = true
-            }
-        } catch {
-            showToast("That link didn't work. It may have expired, so try again.")
-        }
-    }
-
-    /// Remember that a reset email was sent: with the PKCE flow the link itself does not say
-    /// it is a recovery link, so the next auth callback within two hours asks for a new password.
-    func noteResetRequested() {
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: resetFlagKey)
-    }
-
-    private var resetRequestedRecently: Bool {
-        let t = UserDefaults.standard.double(forKey: resetFlagKey)
-        return t > 0 && Date().timeIntervalSince1970 - t < 2 * 60 * 60
-    }
-
-    func signOut() async {
-        do { try await backend.signOut() } catch { showToast("Could not sign out. Try again.") }
-    }
-
-    func deleteAccount() async -> Bool {
-        do {
-            try await backend.deleteAccount()
-            return true
-        } catch {
-            showToast("Could not delete your account. Try again.")
-            return false
-        }
+        pendingFocusAreaId = nil
+        toast = nil
     }
 
     // MARK: - Loading
@@ -291,29 +227,26 @@ final class AppModel {
 
     func deleteCheckIn(_ checkIn: CheckIn) async {
         do {
-            try await backend.deleteCheckIn(id: checkIn.id)
+            let record = try await backend.deleteCheckIn(id: checkIn.id)
             if draft?.editingId == checkIn.id {
                 draft = nil
                 draftDirty = false
             }
             await reload()
-            showToast("Check-in from \(CalendarDate.display(checkIn.date)) deleted") { [weak self] in
-                Task { await self?.restoreCheckIn(checkIn) }
+            if let record {
+                showToast("Check-in from \(CalendarDate.display(checkIn.date)) deleted") { [weak self] in
+                    Task { await self?.restoreCheckIn(record) }
+                }
             }
         } catch {
             showToast("Could not delete. Try again.")
         }
     }
 
-    /// Undo a delete: re-save the check-in through save_check_in with its old values.
-    private func restoreCheckIn(_ checkIn: CheckIn) async {
+    /// Undo a delete: put back the same record (same id, createdAt and items).
+    private func restoreCheckIn(_ record: ExportCheckIn) async {
         do {
-            _ = try await backend.saveCheckIn(
-                id: nil,
-                date: checkIn.date,
-                reflection: checkIn.reflection,
-                items: checkIn.saveItems(knownAreaIds: Set(allAreas.map(\.id)))
-            )
+            try await backend.restoreCheckIn(record)
             await reload()
         } catch {
             showToast("Could not restore the check-in.")
@@ -390,35 +323,75 @@ final class AppModel {
 
     func removeArea(_ area: Area) async {
         do {
-            try await backend.setArchived(id: area.id, archived: true)
+            let ids = try await backend.archiveArea(id: area.id)
             await reload()
             showToast("Removed \(area.name)") { [weak self] in
-                Task { await self?.restoreArea(area) }
+                Task { await self?.restoreAreas(ids, name: area.name) }
             }
         } catch {
             showToast("Could not remove. Try again.")
         }
     }
 
-    private func restoreArea(_ area: Area) async {
+    /// Undo a remove: clear archivedAt on exactly the areas that were archived.
+    private func restoreAreas(_ ids: [String], name: String) async {
         do {
-            try await backend.setArchived(id: area.id, archived: false)
+            try await backend.unarchiveAreas(ids: ids)
         } catch {
-            showToast("Could not restore \(area.name).")
+            showToast("Could not restore \(name).")
         }
         await reload()
     }
 
-    // MARK: - Account
+    // MARK: - Data screen (spec section 2.1)
 
-    func changePassword(_ password: String) async -> String? {
+    /// Everything stored, as the export file's bytes.
+    func exportData() async -> Data? {
         do {
-            try await backend.updatePassword(password)
-            showToast("Password changed")
-            return nil
+            let file = try await backend.exportAll()
+            return ExportCodec.encode(file)
         } catch {
-            return FriendlyError.message(error, fallback: "Could not change your password. Try again.")
+            showToast("Could not export. Try again.")
+            return nil
         }
+    }
+
+    /// Called when the export file has been written.
+    func exportFinished() {
+        let now = Date()
+        lastExportAt = now
+        UserDefaults.standard.set(now.timeIntervalSince1970, forKey: AppConfig.lastExportKey)
+        showToast("Data exported")
+    }
+
+    /// Replaces everything stored with a validated import file. Returns false on failure.
+    func importData(_ file: ExportFile) async -> Bool {
+        do {
+            try await backend.replaceAll(with: file)
+        } catch {
+            showToast("Could not import. Nothing was changed.")
+            return false
+        }
+        resetState()
+        tab = .wheel
+        await reload()
+        showToast("Data imported")
+        return true
+    }
+
+    /// Deletes every area and check-in.
+    func eraseAll() async -> Bool {
+        do {
+            try await backend.eraseAll()
+        } catch {
+            showToast("Could not erase. Try again.")
+            return false
+        }
+        resetState()
+        tab = .wheel
+        await reload()
+        showToast("All data erased")
+        return true
     }
 
     // MARK: - Toast
@@ -432,7 +405,6 @@ extension AppModel {
     /// A model on the seeded demo data, for SwiftUI previews.
     static func preview(tab: AppTab = .wheel) -> AppModel {
         let model = AppModel(backend: DemoBackend())
-        model.auth = .signedIn(DemoBackend.demoUser)
         model.apply(DemoBackend.seed())
         model.tab = tab
         return model

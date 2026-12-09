@@ -1,22 +1,17 @@
 import Foundation
 import LifeWheelCore
 
-/// In-memory backend for demo mode (`DEMO` launch argument or empty Secrets) and SwiftUI previews.
-/// Always signed in; nothing is persisted.
+/// In-memory backend for demo mode (`DEMO` launch argument, see the LifeWheelDemo scheme) and
+/// SwiftUI previews. Nothing is persisted.
 final class DemoBackend: Backend, @unchecked Sendable {
-    let isDemo = true
+    let storage: StorageKind = .demo
     private let lock = NSLock()
-    private var areas: [Area]
-    private var checkIns: [CheckIn]
-    private var signedIn = true
-    private var continuations: [UUID: AsyncStream<AuthUser?>.Continuation] = [:]
-    private var counter = 0
-
-    static let demoUser = AuthUser(id: "demo", email: "demo@example.com", provider: "demo")
+    private var areas: [ExportArea]
+    private var checkIns: [ExportCheckIn]
 
     init(seeded: Bool = true) {
         if seeded {
-            let seed = DemoBackend.seed()
+            let seed = DemoBackend.seedRecords()
             areas = seed.areas
             checkIns = seed.checkIns
         } else {
@@ -31,135 +26,134 @@ final class DemoBackend: Backend, @unchecked Sendable {
         return try body()
     }
 
-    private func newId(_ prefix: String) -> String {
-        locked { () -> String in
-            self.counter += 1
-            return "\(prefix)-\(self.counter)-\(UUID().uuidString.prefix(8).lowercased())"
-        }
-    }
-
-    // MARK: Auth
-
-    func authUpdates() -> AsyncStream<AuthUser?> {
-        let id = UUID()
-        return AsyncStream { continuation in
-            let current: AuthUser? = self.locked { () -> AuthUser? in
-                self.continuations[id] = continuation
-                return self.signedIn ? DemoBackend.demoUser : nil
-            }
-            continuation.yield(current)
-            continuation.onTermination = { [weak self] _ in
-                self?.locked { _ = self?.continuations.removeValue(forKey: id) }
-            }
-        }
-    }
-
-    private func setSignedIn(_ value: Bool) {
-        let targets: [AsyncStream<AuthUser?>.Continuation] = locked { () -> [AsyncStream<AuthUser?>.Continuation] in
-            self.signedIn = value
-            return Array(self.continuations.values)
-        }
-        for c in targets { c.yield(value ? Self.demoUser : nil) }
-    }
-
-    func signInWithApple(idToken: String, rawNonce: String) async throws { setSignedIn(true) }
-    func signInWithGoogle() async throws { setSignedIn(true) }
-    func signIn(email: String, password: String) async throws { setSignedIn(true) }
-    func signUp(email: String, password: String) async throws -> SignUpResult { setSignedIn(true); return .signedIn }
-    func sendPasswordReset(email: String) async throws {}
-    func sendEmailCode(email: String) async throws {}
-    func verifyEmailCode(email: String, code: String) async throws { setSignedIn(true) }
-    func updatePassword(_ password: String) async throws {}
-    func handleOpenURL(_ url: URL) async throws {}
-    func signOut() async throws { setSignedIn(false) }
-
-    func deleteAccount() async throws {
-        locked {
-            self.areas = []
-            self.checkIns = []
-        }
-        setSignedIn(false)
-    }
-
     // MARK: Data
 
     func loadAll() async throws -> LoadedData {
-        locked { LoadedData(areas: self.areas, checkIns: CheckInOrder.sorted(self.checkIns)) }
+        locked {
+            LoadedData(areas: self.areas.map(\.area), checkIns: CheckInOrder.sorted(self.checkIns.map(\.checkIn)))
+        }
     }
 
     func saveCheckIn(id: String?, date: String, reflection: String, items: [SaveItem]) async throws -> String {
-        var map: [String: CheckInItem] = [:]
-        for i in items {
-            let note = i.note?.trimmingCharacters(in: .whitespacesAndNewlines)
-            map[i.areaId] = CheckInItem(score: i.score.map(Double.init), importance: i.importance,
-                                        note: (note?.isEmpty ?? true) ? nil : note)
-        }
-        let checkInId = id ?? newId("c")
-        let now = ISO8601DateFormatter().string(from: Date())
+        let stored = Records.items(items)
+        let now = Records.now()
         return try locked { () throws -> String in
             if let id {
-                guard let index = self.checkIns.firstIndex(where: { $0.id == id }) else { throw DemoError.notFound }
+                guard let index = self.checkIns.firstIndex(where: { $0.id == id }) else { throw BackendError.notFound }
                 self.checkIns[index].date = date
                 self.checkIns[index].reflection = reflection
-                self.checkIns[index].items = map
-            } else {
-                self.checkIns.append(CheckIn(id: checkInId, date: date, createdAt: now, reflection: reflection, items: map))
+                self.checkIns[index].items = stored
+                self.checkIns[index].updatedAt = now
+                return id
             }
-            return checkInId
+            let newId = Records.newId()
+            self.checkIns.append(ExportCheckIn(id: newId, date: date, reflection: reflection, createdAt: now,
+                                               updatedAt: now, items: stored))
+            return newId
         }
     }
 
-    func deleteCheckIn(id: String) async throws {
-        locked { self.checkIns.removeAll { $0.id == id } }
+    func deleteCheckIn(id: String) async throws -> ExportCheckIn? {
+        locked { () -> ExportCheckIn? in
+            guard let index = self.checkIns.firstIndex(where: { $0.id == id }) else { return nil }
+            return self.checkIns.remove(at: index)
+        }
+    }
+
+    func restoreCheckIn(_ record: ExportCheckIn) async throws {
+        locked {
+            self.checkIns.removeAll { $0.id == record.id }
+            self.checkIns.append(record)
+        }
     }
 
     func addArea(name: String, parentId: String?, sortOrder: Int, defaultImportance: Int) async throws -> Area {
-        let area = Area(id: newId("a"), parentId: parentId, name: name, sortOrder: sortOrder, defaultImportance: defaultImportance)
-        locked { self.areas.append(area) }
-        return area
+        let now = Records.now()
+        let record = ExportArea(id: Records.newId(), parentId: parentId, name: name, sortOrder: sortOrder,
+                                defaultImportance: defaultImportance, archivedAt: nil, createdAt: now, updatedAt: now)
+        locked { self.areas.append(record) }
+        return record.area
     }
 
     func renameArea(id: String, name: String) async throws {
+        let now = Records.now()
         locked {
-            if let i = self.areas.firstIndex(where: { $0.id == id }) { self.areas[i].name = name }
+            if let i = self.areas.firstIndex(where: { $0.id == id }) {
+                self.areas[i].name = name
+                self.areas[i].updatedAt = now
+            }
         }
     }
 
     func setSortOrder(id: String, sortOrder: Int) async throws {
+        let now = Records.now()
         locked {
-            if let i = self.areas.firstIndex(where: { $0.id == id }) { self.areas[i].sortOrder = sortOrder }
-        }
-    }
-
-    func setArchived(id: String, archived: Bool) async throws {
-        locked {
-            // The whole branch, like the set_area_archived RPC (including already archived children).
-            var ids: Set<String> = [id]
-            var changed = true
-            while changed {
-                changed = false
-                for a in self.areas where !ids.contains(a.id) {
-                    if let p = a.parentId, ids.contains(p) {
-                        ids.insert(a.id)
-                        changed = true
-                    }
-                }
-            }
-            for i in self.areas.indices where ids.contains(self.areas[i].id) {
-                self.areas[i].archived = archived
+            if let i = self.areas.firstIndex(where: { $0.id == id }) {
+                self.areas[i].sortOrder = sortOrder
+                self.areas[i].updatedAt = now
             }
         }
     }
 
-    enum DemoError: Error { case notFound }
+    func archiveArea(id: String) async throws -> [String] {
+        let now = Records.now()
+        return locked { () -> [String] in
+            let branch = Records.subtree(of: id, in: self.areas.map { (id: $0.id, parentId: $0.parentId) })
+            var changed: [String] = []
+            for i in self.areas.indices where branch.contains(self.areas[i].id) && self.areas[i].archivedAt == nil {
+                self.areas[i].archivedAt = now
+                self.areas[i].updatedAt = now
+                changed.append(self.areas[i].id)
+            }
+            return changed
+        }
+    }
+
+    func unarchiveAreas(ids: [String]) async throws {
+        let now = Records.now()
+        let set = Set(ids)
+        locked {
+            for i in self.areas.indices where set.contains(self.areas[i].id) {
+                self.areas[i].archivedAt = nil
+                self.areas[i].updatedAt = now
+            }
+        }
+    }
+
+    func exportAll() async throws -> ExportFile {
+        let now = Records.now()
+        return locked { ExportFile(exportedAt: now, areas: self.areas, checkIns: self.checkIns) }
+    }
+
+    func replaceAll(with file: ExportFile) async throws {
+        locked {
+            self.areas = file.areas
+            self.checkIns = file.checkIns
+        }
+    }
+
+    func eraseAll() async throws {
+        locked {
+            self.areas = []
+            self.checkIns = []
+        }
+    }
 
     // MARK: Seed
 
+    /// The seeded demo data in the in-memory shapes (for previews).
+    static func seed(today: Date = Date()) -> LoadedData {
+        let records = seedRecords(today: today)
+        return LoadedData(areas: records.areas.map(\.area), checkIns: records.checkIns.map(\.checkIn))
+    }
+
     /// The starter areas (with Sleep › Consistent bedtime / Sleep quality and Work sub-areas) and
     /// four check-ins over the last three months with shifting importance.
-    static func seed(today: Date = Date()) -> LoadedData {
-        func a(_ id: String, _ parent: String?, _ name: String, _ order: Int, _ imp: Int) -> Area {
-            Area(id: id, parentId: parent, name: name, sortOrder: order, defaultImportance: imp)
+    static func seedRecords(today: Date = Date()) -> ExportFile {
+        let created = ExportCodec.timestamp(Calendar.current.date(byAdding: .day, value: -90, to: today) ?? today)
+        func a(_ id: String, _ parent: String?, _ name: String, _ order: Int, _ imp: Int) -> ExportArea {
+            ExportArea(id: id, parentId: parent, name: name, sortOrder: order, defaultImportance: imp,
+                       archivedAt: nil, createdAt: created, updatedAt: created)
         }
         let areas = [
             a("health", nil, "Health & body", 0, 5),
@@ -181,7 +175,7 @@ final class DemoBackend: Backend, @unchecked Sendable {
         ]
         // Top-level importance: health, work, money, love, fam, fun, learn, home.
         let tops = ["health", "work", "money", "love", "fam", "fun", "learn", "home"]
-        let rows: [(days: Int, importance: [Int], scores: [String: Double], reflection: String, note: (String, String)?)] = [
+        let rows: [(days: Int, importance: [Int], scores: [String: Int], reflection: String, note: (String, String)?)] = [
             (-84, [4, 5, 3, 3, 4, 2, 3, 2],
              ["bed": 3, "quality": 5, "move": 5, "food": 6, "sat": 6, "grow": 5, "load": 6, "money": 4, "love": 6, "fam": 7, "fun": 3, "learn": 5, "home": 6],
              "Busy quarter. Sleep is the first thing to go.", ("work", "Launch month.")),
@@ -195,19 +189,20 @@ final class DemoBackend: Backend, @unchecked Sendable {
              ["bed": 5, "quality": 6, "move": 7, "food": 7, "sat": 7, "grow": 8, "load": 5, "money": 6, "love": 5, "fam": 7, "fun": 9, "learn": 7, "home": 7],
              "Two date nights. Bedtime is still all over the place.", nil),
         ]
-        var checkIns: [CheckIn] = []
+        var checkIns: [ExportCheckIn] = []
         for (n, row) in rows.enumerated() {
-            var items: [String: CheckInItem] = [:]
+            var items: [ExportItem] = []
             for area in areas {
                 let imp: Int
                 if let t = tops.firstIndex(of: area.id) { imp = row.importance[t] } else { imp = area.defaultImportance }
-                items[area.id] = CheckInItem(score: row.scores[area.id], importance: imp, note: nil)
+                let note: String? = (row.note?.0 == area.id) ? row.note?.1 : nil
+                items.append(ExportItem(areaId: area.id, score: row.scores[area.id], importance: imp, note: note))
             }
-            if let note = row.note { items[note.0]?.note = note.1 }
             let date = CalendarDate.offset(days: row.days, from: today)
-            checkIns.append(CheckIn(id: "demo-\(n + 1)", date: date, createdAt: "\(date)T12:00:00Z",
-                                    reflection: row.reflection, items: items))
+            let stamp = "\(date)T12:00:00Z"
+            checkIns.append(ExportCheckIn(id: "demo-\(n + 1)", date: date, reflection: row.reflection,
+                                          createdAt: stamp, updatedAt: stamp, items: items))
         }
-        return LoadedData(areas: areas, checkIns: checkIns)
+        return ExportFile(exportedAt: Records.now(), areas: areas, checkIns: checkIns)
     }
 }

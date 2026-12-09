@@ -62,7 +62,7 @@ public struct CheckInDraft: Hashable, Sendable {
         return CheckIn(id: editingId ?? "draft", date: date, createdAt: "9999-12-31T23:59:59Z", reflection: reflection, items: items)
     }
 
-    /// The `p_items` of `save_check_in`: one item per active area, `score` only for bottom-level
+    /// The items of a saved check-in: one item per active area, `score` only for bottom-level
     /// areas, `importance` for all, `note` only for top-level areas (spec section 2).
     public func saveItems(tree: AreaTree) -> [SaveItem] {
         tree.areas.map { a in
@@ -76,16 +76,5 @@ public struct CheckInDraft: Hashable, Sendable {
                 note: (note?.isEmpty ?? true) ? nil : note
             )
         }
-    }
-}
-
-public extension CheckIn {
-    /// Items for re-saving a deleted check-in (undo), restricted to areas that still exist.
-    func saveItems(knownAreaIds: Set<String>) -> [SaveItem] {
-        items.compactMap { id, item in
-            guard knownAreaIds.contains(id) else { return nil }
-            return SaveItem(areaId: id, score: item.score.map { Int($0.rounded()) }, importance: item.importance, note: item.note)
-        }
-        .sorted { $0.areaId < $1.areaId }
     }
 }

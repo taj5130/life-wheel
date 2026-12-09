@@ -1,0 +1,13 @@
+// Copy to Local.xcconfig (same folder; gitignored) and fill in what you need:
+//   cp Config/Local.example.xcconfig Config/Local.xcconfig
+// Every value is optional; Base.xcconfig has the defaults.
+
+// Your Apple Developer team ID (10 characters).
+DEVELOPMENT_TEAM =
+
+// A bundle id of your own, if com.lifewheel.app is taken for your team.
+// LIFEWHEEL_BUNDLE_ID = com.yourname.lifewheel
+
+// iCloud sync (paid Apple Developer account only). YES adds the iCloud (CloudKit) and push
+// entitlements; the CloudKit container is "iCloud." + the bundle id.
+ICLOUD_SYNC = NO

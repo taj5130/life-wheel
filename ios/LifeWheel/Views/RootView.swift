@@ -1,26 +1,14 @@
 import LifeWheelCore
 import SwiftUI
 
-/// Sign-in when signed out, the four tabs when signed in; toasts float above both.
+/// The four tabs, straight away (no account); toasts float above them.
 struct RootView: View {
-    @Environment(AppModel.self) private var model
-
     var body: some View {
-        @Bindable var model = model
         ZStack {
             Palette.bg.ignoresSafeArea()
-            switch model.auth {
-            case .loading:
-                ProgressView()
-                    .accessibilityLabel("Loading")
-            case .signedOut:
-                SignInView()
-            case .signedIn:
-                MainTabs()
-            }
+            MainTabs()
         }
         .overlay(alignment: .bottom) { ToastOverlay() }
-        .sheet(isPresented: $model.needsNewPassword) { NewPasswordSheet() }
     }
 }
 
@@ -43,10 +31,10 @@ struct MainTabs: View {
                 .tabItem { Label("Areas", systemImage: "list.bullet.indent") }
                 .tag(AppTab.areas)
         }
-        .sheet(isPresented: $model.showAccount) { AccountSheet() }
+        .sheet(isPresented: $model.showData) { DataView() }
     }
 }
 
-#Preview("Signed in (demo)") {
+#Preview("Demo data") {
     RootView().environment(AppModel.preview())
 }
