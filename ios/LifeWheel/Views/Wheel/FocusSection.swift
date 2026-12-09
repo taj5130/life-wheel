@@ -8,7 +8,9 @@ func strong(_ s: String) -> AttributedString {
     return a
 }
 
-/// "Where to focus" for the current level (spec section 4).
+/// "Where to focus" for the current level (spec section 4): the top 3 rows by default, "Show all N
+/// areas" for the rest; tapping a row shows how it is ranked. Give it `.id(scope)` so a new level
+/// starts collapsed.
 struct FocusSection: View {
     let tree: AreaTree
     let checkIn: CheckIn?
@@ -16,11 +18,17 @@ struct FocusSection: View {
     let scope: String?
     let onDrill: (String) -> Void
 
+    static let topCount = 3
+
+    @State private var showAll = false
+    @State private var expanded: Set<String> = []
+
     var body: some View {
         let rows = tree.focus(checkIn, previous, scope: scope)
         let maxPriority = max(rows.map(\.priority).max() ?? 0, 0.0001)
+        let shown = showAll ? rows : Array(rows.prefix(Self.topCount))
 
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(scope.flatMap { tree.byId[$0]?.name }.map { "Where to focus in \($0)" } ?? "Where to focus")
                 .font(Typo.section)
                 .foregroundStyle(Palette.ink)
@@ -28,19 +36,40 @@ struct FocusSection: View {
             Text(headline(rows))
                 .font(Typo.body)
                 .foregroundStyle(Palette.ink)
-            Text("Ranked by importance × distance from 10. The top few are in coral; in each, the sub-area pulling it down most is in bold.")
-                .font(Typo.small)
-                .foregroundStyle(Palette.mut)
 
             if rows.isEmpty {
                 Text("Nothing to rank yet.").font(Typo.body).foregroundStyle(Palette.mut)
             }
-            ForEach(rows) { row in
+            ForEach(shown) { row in
                 if let area = tree.byId[row.areaId] {
                     Divider().overlay(Palette.line)
-                    FocusRowView(tree: tree, checkIn: checkIn, area: area, row: row, maxPriority: maxPriority, onDrill: onDrill)
+                    FocusRowView(
+                        tree: tree, checkIn: checkIn, area: area, row: row, maxPriority: maxPriority,
+                        isExpanded: expanded.contains(row.areaId),
+                        onToggle: { toggle(row.areaId) },
+                        onDrill: onDrill
+                    )
                 }
             }
+
+            if rows.count > Self.topCount {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { showAll.toggle() }
+                } label: {
+                    Text(showAll ? "Show top \(Self.topCount) only" : "Show all \(rows.count) areas")
+                        .font(Typo.body.weight(.medium))
+                        .foregroundStyle(Palette.pet)
+                        .frame(minHeight: Metrics.minTouch)
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showAll ? "expanded" : "collapsed")
+            }
+        }
+    }
+
+    private func toggle(_ id: String) {
+        withAnimation(.easeInOut(duration: 0.15)) {
+            if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
         }
     }
 
@@ -63,48 +92,93 @@ struct FocusSection: View {
     }
 }
 
+/// One ranked row: name (drills in when it has sub-areas), "score ±change · importance N", a bar.
+/// Tapping the row shows the formula and, for parents, the sub-area scores.
 struct FocusRowView: View {
     let tree: AreaTree
     let checkIn: CheckIn?
     let area: Area
     let row: FocusRow
     let maxPriority: Double
+    let isExpanded: Bool
+    let onToggle: () -> Void
     let onDrill: (String) -> Void
 
     var body: some View {
         let hasKids = tree.hasKids(area.id)
+        let nameColor = row.hot ? Palette.acc : Palette.ink
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if hasKids {
                     Button {
                         onDrill(area.id)
                     } label: {
-                        Text("\(area.name) ›").fontWeight(.semibold)
+                        Text("\(area.name) ›")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(nameColor)
+                            .multilineTextAlignment(.leading)
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel(area.name)
-                    .accessibilityHint("Shows its sub-areas")
+                    .accessibilityHint("Opens its sub-areas")
                 } else {
-                    Text(area.name).fontWeight(.semibold).foregroundStyle(Palette.ink)
+                    Text(area.name)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(nameColor)
+                        .accessibilityHidden(true)
                 }
                 Spacer(minLength: 8)
-                summary
+                Button(action: onToggle) {
+                    HStack(spacing: 6) {
+                        summary
+                        Image(systemName: "chevron.down")
+                            .imageScale(.small)
+                            .foregroundStyle(Palette.mut)
+                            .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                    }
+                    .frame(minHeight: Metrics.minTouch)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(rowDescription)
+                .accessibilityValue(isExpanded ? "expanded" : "collapsed")
+                .accessibilityHint("Shows how it is ranked")
             }
             .font(Typo.body)
 
             bar
                 .accessibilityHidden(true)
 
-            Text(formula)
-                .font(Typo.small)
-                .foregroundStyle(Palette.mut)
-
-            if hasKids {
-                childLine
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(formula)
+                        .font(Typo.small)
+                        .foregroundStyle(Palette.mut)
+                    if hasKids {
+                        childLine
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            } else if row.importance == 0 {
+                Text("Importance 0: not counted right now")
+                    .font(Typo.small)
+                    .foregroundStyle(Palette.mut)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onToggle)
         .opacity(row.importance == 0 ? 0.5 : 1)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var rowDescription: String {
+        var s = "\(area.name): score \(Format.score(row.score))"
+        if let change = Format.change(row.scoreChange) { s += " (\(change))" }
+        s += ", importance \(row.importance)"
+        if row.importanceChange > 0 { s += ", up" } else if row.importanceChange < 0 { s += ", down" }
+        if row.hot { s += ", needs focus" }
+        return s
     }
 
     private var formula: String {
@@ -159,36 +233,68 @@ struct FocusRowView: View {
         for (i, k) in kids.enumerated() {
             if i > 0 { out += AttributedString(" · ") }
             let piece = "\(k.name) \(Format.score(tree.score(checkIn, k)))"
-            out += k.name == branch ? strong(piece) : AttributedString(piece)
+            if k.name == branch {
+                var run = strong(piece)
+                if row.hot { run.foregroundColor = Palette.acc }
+                out += run
+            } else {
+                out += AttributedString(piece)
+            }
         }
         return out
     }
 }
 
-/// "Worth noticing" (spec section 4).
+/// "Worth noticing" (spec section 4), collapsed to one row "N things worth noticing" that expands
+/// in place. Give it `.id(scope)` so a new level starts collapsed.
 struct InsightsCard: View {
     let tree: AreaTree
     let checkIn: CheckIn?
     let previous: CheckIn?
     let scope: String?
 
+    @State private var isOpen = false
+
     var body: some View {
         let insights = tree.insights(checkIn, previous, scope: scope)
         if !insights.isEmpty {
-            Card {
-                Text("Worth noticing")
-                    .font(Typo.section)
-                    .foregroundStyle(Palette.ink)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(Array(insights.enumerated()), id: \.offset) { _, insight in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("•").accessibilityHidden(true)
-                        Text(sentence(insight))
+            VStack(alignment: .leading, spacing: 10) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { isOpen.toggle() }
+                } label: {
+                    HStack {
+                        Text("\(insights.count) \(insights.count == 1 ? "thing" : "things") worth noticing")
+                            .font(Typo.body.weight(.semibold))
+                            .foregroundStyle(Palette.ink)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.down")
+                            .imageScale(.small)
+                            .foregroundStyle(Palette.mut)
+                            .rotationEffect(.degrees(isOpen ? 180 : 0))
                     }
-                    .font(Typo.body)
-                    .foregroundStyle(Palette.ink)
+                    .frame(minHeight: Metrics.minTouch)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(isOpen ? "expanded" : "collapsed")
+
+                if isOpen {
+                    ForEach(Array(insights.enumerated()), id: \.offset) { _, insight in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("•").accessibilityHidden(true)
+                            Text(sentence(insight))
+                        }
+                        .font(Typo.body)
+                        .foregroundStyle(Palette.ink)
+                    }
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+            .padding(.bottom, isOpen ? 12 : 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.pane, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
         }
     }
 

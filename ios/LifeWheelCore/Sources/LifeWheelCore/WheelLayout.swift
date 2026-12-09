@@ -33,17 +33,33 @@ public struct WheelLayout: Sendable {
 
     public enum LabelAnchor: Sendable { case start, middle, end }
 
+    /// One line of a wheel label: part of the name, the score, or both ("career 6.7").
+    public struct LabelLine: Hashable, Sendable {
+        public let text: String
+        /// The score, when it ends this line.
+        public let value: String?
+        /// Vertical centre of the line.
+        public let y: Double
+    }
+
     public struct Label: Hashable, Sendable {
         public let areaId: String
         public let x: Double
+        /// Where the label is attached: R + 10 from the centre at the wedge's mid-angle.
         public let y: Double
         public let anchor: LabelAnchor
-        /// -1 above the wheel, 1 below, 0 beside it: how to anchor the text vertically.
+        /// -1 above the wheel, 1 below, 0 beside it: how the lines are stacked around `y`.
         public let vertical: Int
+        /// The full name (not wrapped or truncated).
         public let name: String
         public let value: String
         public let hot: Bool
+        /// The name wrapped onto at most two lines, the score after the last line or on a line of its own.
+        public let lines: [LabelLine]
     }
+
+    /// Width of a label text in points; `bold` is used for the score.
+    public typealias Measure = (_ text: String, _ bold: Bool) -> Double
 
     public let width: Double
     public let height: Double
@@ -70,7 +86,13 @@ public struct WheelLayout: Sendable {
     /// Grid circles at 2, 4, 6, 8, 10.
     public var gridRadii: [Double] { [2.0, 4, 6, 8, 10].map(radius) }
 
-    public init(tree: AreaTree, checkIn c: CheckIn?, previous p: CheckIn?, scope scopeId: String?, width W: Double, height H: Double) {
+    /// `lineHeight` and `measure` describe the label font (the defaults approximate a 13 pt system font).
+    public init(
+        tree: AreaTree, checkIn c: CheckIn?, previous p: CheckIn?, scope scopeId: String?,
+        width W: Double, height H: Double,
+        lineHeight: Double = 16,
+        measure: Measure = { WheelLayout.estimatedWidth($0, bold: $1) }
+    ) {
         let cx = W / 2, cy = H / 2
         width = W
         height = H
@@ -122,7 +144,8 @@ public struct WheelLayout: Sendable {
                 hot: hot, hasKids: tree.hasKids(area.id), slices: slices
             ))
 
-            // Label outside at the mid-angle, R + 10 away; truncated like the web app.
+            // Label outside at the mid-angle, R + 10 away. Like the web wheel: one line when it fits,
+            // else the name wraps onto two lines (only a single over-long word is truncated).
             let cs = cos(m), sn = sin(m)
             let anchor: LabelAnchor = abs(cs) < 0.25 ? .middle : cs > 0 ? .start : .end
             let lx = cx + (R + 10) * cs
@@ -130,19 +153,91 @@ public struct WheelLayout: Sendable {
             let value = Format.score(s)
             let room: Double
             switch anchor {
-            case .middle: room = W - 8
-            case .start: room = W - lx - 6
-            case .end: room = lx - 6
+            case .middle: room = min(W - 8, 2 * min(lx, W - lx) - 8)
+            case .start: room = W - lx - 4
+            case .end: room = lx - 4
             }
-            let maxChars = max(3, min(18, Int(((room - 14 - Double(value.count) * 8) / 7.6).rounded(.down))))
+            let vertical = sn > 0.6 ? 1 : sn < -0.6 ? -1 : 0
+            let parts = WheelLayout.labelLines(name: area.name, value: value, room: room, measure: measure)
+            let n = Double(parts.count)
+            var lines: [LabelLine] = []
+            for (i, part) in parts.enumerated() {
+                let k = Double(i)
+                let y: Double
+                switch vertical {
+                case 1: y = ly + lineHeight * (k + 0.5) // below the wheel: hang down from ly
+                case -1: y = ly - lineHeight * (n - k - 0.5) // above: sit on ly
+                default: y = ly + lineHeight * (k - (n - 1) / 2) // beside: centred on ly
+                }
+                lines.append(LabelLine(text: part.text, value: part.value, y: y))
+            }
             labels.append(Label(
-                areaId: area.id, x: lx, y: ly, anchor: anchor,
-                vertical: sn > 0.6 ? 1 : sn < -0.6 ? -1 : 0,
-                name: WheelLayout.truncate(area.name, to: maxChars), value: value, hot: hot
+                areaId: area.id, x: lx, y: ly, anchor: anchor, vertical: vertical,
+                name: area.name, value: value, hot: hot, lines: lines
             ))
         }
         self.wedges = wedges
         self.labels = labels
+    }
+
+    /// A rough width for a 13 pt system font, for tests and callers that cannot measure text.
+    public static func estimatedWidth(_ s: String, bold: Bool) -> Double {
+        Double(s.count) * (bold ? 7.6 : 7.0)
+    }
+
+    /// A label line before it is placed: some text and, on the last line, the score.
+    public struct LabelPart: Hashable, Sendable {
+        public let text: String
+        public let value: String?
+        public init(_ text: String, _ value: String? = nil) {
+            self.text = text
+            self.value = value
+        }
+    }
+
+    /// Fit "name score" into `room` points (the web wheel's `labelLines`): one line if it fits; else
+    /// the name wrapped by words onto at most two lines (a line that is still too wide is truncated
+    /// with "…"), with the score after the last line if it fits there, or on a line of its own.
+    public static func labelLines(name: String, value: String, room: Double, measure: Measure) -> [LabelPart] {
+        let wS = measure(" " + value, true)
+        if measure(name, false) + wS <= room { return [LabelPart(name, value)] }
+
+        var lines: [String] = []
+        var cur = ""
+        for word in name.split(whereSeparator: { $0.isWhitespace }).map(String.init) {
+            let next = cur.isEmpty ? word : cur + " " + word
+            if cur.isEmpty || measure(next, false) <= room {
+                cur = next
+            } else {
+                lines.append(cur)
+                cur = word
+            }
+        }
+        if !cur.isEmpty { lines.append(cur) }
+        if lines.isEmpty { return [LabelPart("", value)] }
+
+        var out = Array(lines.prefix(2))
+        if lines.count > 2 { out[1] = lines[1...].joined(separator: " ") }
+        for i in out.indices where measure(out[i], false) > room {
+            var t = out[i]
+            while t.count > 1 && measure(trimmedEnd(t) + "…", false) > room { t.removeLast() }
+            out[i] = trimmedEnd(t) + "…"
+        }
+
+        var parts = out.map { LabelPart($0) }
+        let last = out[out.count - 1]
+        if measure(last, false) + wS <= room {
+            parts[parts.count - 1] = LabelPart(last, value)
+        } else {
+            parts.append(LabelPart("", value))
+        }
+        return parts
+    }
+
+    private static func trimmedEnd(_ s: String) -> String {
+        var t = s
+        while t.last?.isWhitespace == true { t.removeLast() }
+        return t
     }
 
     /// Truncate with "…" to at most `n` characters.

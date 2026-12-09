@@ -1,5 +1,6 @@
 import LifeWheelCore
 import SwiftUI
+import UIKit
 
 /// The wheel for one level (spec section 5), drawn with Canvas from `WheelLayout`.
 /// Tapping a wedge that has sub-areas calls `onDrill`.
@@ -17,7 +18,9 @@ struct WheelView: View {
         GeometryReader { geo in
             let layout = WheelLayout(
                 tree: tree, checkIn: checkIn, previous: previous, scope: scope,
-                width: Double(geo.size.width), height: Double(geo.size.height)
+                width: Double(geo.size.width), height: Double(geo.size.height),
+                lineHeight: WheelPainter.labelLineHeight(),
+                measure: { text, bold in WheelPainter.labelWidth(text, bold: bold) }
             )
             ZStack {
                 Canvas { context, _ in
@@ -78,6 +81,17 @@ struct WheelView: View {
 
 /// Canvas drawing for `WheelView`. Angles follow `WheelLayout`: -π/2 is 12 o'clock, clockwise.
 enum WheelPainter {
+    /// Wheel labels use the footnote style (as drawn below), so they follow Dynamic Type.
+    static func labelWidth(_ text: String, bold: Bool) -> Double {
+        let base = UIFont.preferredFont(forTextStyle: .footnote)
+        let font = bold ? UIFont.systemFont(ofSize: base.pointSize, weight: .bold) : base
+        return Double(ceil((text as NSString).size(withAttributes: [.font: font]).width))
+    }
+
+    static func labelLineHeight() -> Double {
+        Double(ceil(UIFont.preferredFont(forTextStyle: .footnote).lineHeight))
+    }
+
     static func point(_ l: WheelLayout, _ r: Double, _ a: Double) -> CGPoint {
         CGPoint(x: l.cx + r * cos(a), y: l.cy + r * sin(a))
     }
@@ -138,20 +152,25 @@ enum WheelPainter {
         }
 
         for label in l.labels {
-            var name = AttributedString(label.name + " ")
-            name.foregroundColor = Palette.ink
-            var value = AttributedString(label.value)
-            value.foregroundColor = label.hot ? Palette.acc : Palette.ink
-            value.inlinePresentationIntent = .stronglyEmphasized
-            let text = Text(name + value).font(.footnote)
             let x: CGFloat
             switch label.anchor {
             case .start: x = 0
             case .middle: x = 0.5
             case .end: x = 1
             }
-            let y: CGFloat = label.vertical > 0 ? 0 : label.vertical < 0 ? 1 : 0.5
-            context.draw(text, at: CGPoint(x: label.x, y: label.y), anchor: UnitPoint(x: x, y: y))
+            // The name wraps onto up to two lines (WheelLayout.labelLines); each line is drawn
+            // centred on its own y.
+            for line in label.lines {
+                var run = AttributedString(line.text)
+                run.foregroundColor = Palette.ink
+                if let v = line.value {
+                    var value = AttributedString(line.text.isEmpty ? v : " " + v)
+                    value.foregroundColor = label.hot ? Palette.acc : Palette.ink
+                    value.inlinePresentationIntent = .stronglyEmphasized
+                    run += value
+                }
+                context.draw(Text(run).font(.footnote), at: CGPoint(x: label.x, y: line.y), anchor: UnitPoint(x: x, y: 0.5))
+            }
         }
 
         let centre = CGPoint(x: l.cx, y: l.cy)

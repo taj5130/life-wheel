@@ -38,6 +38,9 @@ final class AppModel {
     var viewingId: String? = nil
 
     var draft: CheckInDraft? = nil
+    /// The check-in stepper's step: 0..<tops.count is one top-level area each, tops.count is Review.
+    /// Kept here so the step survives tab changes along with the draft.
+    var checkInStep = 0
     /// The draft has unsaved changes.
     var draftDirty = false
     var isSaving = false
@@ -79,6 +82,7 @@ final class AppModel {
         viewingId = nil
         draft = nil
         draftDirty = false
+        checkInStep = 0
         pendingFocusAreaId = nil
         toast = nil
     }
@@ -110,6 +114,7 @@ final class AppModel {
         if let e = draft?.editingId, !checkIns.contains(where: { $0.id == e }) {
             draft = nil
             draftDirty = false
+            checkInStep = 0
         }
         if !draftDirty && draft?.editingId == nil { draft = nil }
     }
@@ -192,12 +197,14 @@ final class AppModel {
     func startEditing(_ checkIn: CheckIn) {
         draft = CheckInDraft.editing(tree: tree, checkIn: checkIn)
         draftDirty = false
+        checkInStep = 0
         tab = .checkIn
     }
 
     func discardDraft() {
         draft = nil
         draftDirty = false
+        checkInStep = 0
         ensureDraft()
     }
 
@@ -214,6 +221,7 @@ final class AppModel {
             )
             draft = nil
             draftDirty = false
+            checkInStep = 0
             await reload()
             viewingId = id == latest?.id ? nil : id
             tab = .wheel
@@ -231,6 +239,7 @@ final class AppModel {
             if draft?.editingId == checkIn.id {
                 draft = nil
                 draftDirty = false
+                checkInStep = 0
             }
             await reload()
             if let record {

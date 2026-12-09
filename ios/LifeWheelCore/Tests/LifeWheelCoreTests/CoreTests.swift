@@ -110,6 +110,63 @@ final class WheelLayoutTests: XCTestCase {
         XCTAssertEqual(w.labels.first?.anchor, .start)
     }
 
+    /// 7 pt per character, 8 pt per bold character: predictable widths for the label tests.
+    private let fixed: WheelLayout.Measure = { s, bold in Double(s.count) * (bold ? 8 : 7) }
+
+    func testLabelFitsOnOneLine() {
+        let parts = WheelLayout.labelLines(name: "Money", value: "6", room: 100, measure: fixed)
+        XCTAssertEqual(parts, [WheelLayout.LabelPart("Money", "6")])
+    }
+
+    func testLabelWrapsInsteadOfTruncating() {
+        // "Work & career" (91) + " 6.7" (32) > 80: wrap the name; "career 6.7" (74) fits on line 2.
+        XCTAssertEqual(
+            WheelLayout.labelLines(name: "Work & career", value: "6.7", room: 80, measure: fixed),
+            [WheelLayout.LabelPart("Work &"), WheelLayout.LabelPart("career", "6.7")]
+        )
+        // Narrower: the score moves to a line of its own, the name is still whole.
+        XCTAssertEqual(
+            WheelLayout.labelLines(name: "Work & career", value: "6.7", room: 60, measure: fixed),
+            [WheelLayout.LabelPart("Work &"), WheelLayout.LabelPart("career"), WheelLayout.LabelPart("", "6.7")]
+        )
+    }
+
+    func testLabelTruncatesOnlyWhatCannotWrap() {
+        // More than two lines' worth: the second line takes the rest and is truncated.
+        let parts = WheelLayout.labelLines(name: "Home and family and friends", value: "5", room: 60, measure: fixed)
+        XCTAssertEqual(parts.map(\.text), ["Home and", "family…", ""])
+        XCTAssertEqual(parts.last?.value, "5")
+        // A single long word.
+        let word = WheelLayout.labelLines(name: "Supercalifragilistic", value: "5", room: 50, measure: fixed)
+        XCTAssertEqual(word.first?.text, "Superc…")
+        XCTAssertTrue(word.allSatisfy { fixed($0.text, false) <= 50 })
+    }
+
+    func testSideLabelLinesAreCentred() {
+        let areas = [
+            Area(id: "a", parentId: nil, name: "Work & career", sortOrder: 0, defaultImportance: 1),
+            Area(id: "b", parentId: nil, name: "Bravo", sortOrder: 1, defaultImportance: 1),
+        ]
+        let tree = AreaTree(areas)
+        let c = CheckIn(id: "c", date: "2026-01-01", createdAt: "x", items: [
+            "a": CheckInItem(score: 6.7, importance: 1), "b": CheckInItem(score: 8, importance: 1),
+        ])
+        let w = WheelLayout(tree: tree, checkIn: c, previous: nil, scope: nil, width: 400, height: 400,
+                            lineHeight: 16, measure: fixed)
+        // "a" sits at 3 o'clock: x = 200 + 110, room = 400 - 310 - 4 = 86.
+        let label = w.labels[0]
+        XCTAssertEqual(label.anchor, .start)
+        XCTAssertEqual(label.x, 310, accuracy: 1e-9)
+        XCTAssertEqual(label.name, "Work & career")
+        XCTAssertEqual(label.lines.map(\.text), ["Work &", "career"])
+        XCTAssertEqual(label.lines.map(\.value), [nil, "6.7"])
+        XCTAssertEqual(label.lines[0].y, 192, accuracy: 1e-9)
+        XCTAssertEqual(label.lines[1].y, 208, accuracy: 1e-9)
+        // "b" at 9 o'clock fits on one line, centred on the attachment point.
+        XCTAssertEqual(w.labels[1].lines.count, 1)
+        XCTAssertEqual(w.labels[1].lines[0].y, 200, accuracy: 1e-9)
+    }
+
     func testTruncate() {
         XCTAssertEqual(WheelLayout.truncate("Home & surroundings", to: 8), "Home &…")
         XCTAssertEqual(WheelLayout.truncate("Money", to: 8), "Money")

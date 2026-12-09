@@ -86,9 +86,7 @@ struct WheelTab: View {
                 .font(Typo.small)
                 .foregroundStyle(Palette.mut)
         }
-        Text("Wedge width = importance, fill = score (rim = 10). Thin line: previous check-in. Tap a sliced wedge to open it.")
-            .font(Typo.small)
-            .foregroundStyle(Palette.mut)
+        WheelLegend()
 
         if c == nil {
             Button("Do your first check-in") { model.tab = .checkIn }
@@ -97,7 +95,9 @@ struct WheelTab: View {
             FocusSection(tree: model.tree, checkIn: c, previous: prev, scope: scope) { id in
                 withAnimation(.easeInOut(duration: 0.2)) { model.wheelScope = id }
             }
+            .id("focus-" + (scope ?? "top"))
             InsightsCard(tree: model.tree, checkIn: c, previous: prev, scope: scope)
+                .id("insights-" + (scope ?? "top"))
         }
     }
 }
@@ -150,6 +150,39 @@ struct KPIHeader: View {
             Text("since last check-in").font(Typo.small).foregroundStyle(Palette.mut)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// One-line legend: "▬ Width = importance, fill = score   — Previous".
+struct WheelLegend: View {
+    var body: some View {
+        // One line when it fits; stacked at large text sizes.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) { width; previous }
+            VStack(alignment: .leading, spacing: 4) { width; previous }
+        }
+        .font(Typo.small)
+        .foregroundStyle(Palette.mut)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Legend: wedge width is importance, fill is score, the thin line is the previous check-in. Tap a sliced wedge to open it.")
+    }
+
+    private var width: some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(Palette.pet)
+                .frame(width: 16, height: 8)
+            Text("Width = importance, fill = score")
+        }
+    }
+
+    private var previous: some View {
+        HStack(spacing: 6) {
+            Rectangle()
+                .fill(Palette.ink.opacity(0.4))
+                .frame(width: 16, height: 1.5)
+            Text("Previous")
+        }
     }
 }
 

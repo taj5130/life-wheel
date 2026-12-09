@@ -1,7 +1,8 @@
 import LifeWheelCore
 import SwiftUI
 
-/// New or edit check-in (spec section 4, "Check-in").
+/// New or edit check-in (spec section 4, "Check-in"): a stepper with one top-level area per step,
+/// then a Review step. The draft and the step live in `AppModel`, so both survive tab changes.
 struct CheckInTab: View {
     @Environment(AppModel.self) private var model
 
@@ -19,11 +20,12 @@ struct CheckInTab: View {
                         Button("Go to Areas") { model.tab = .areas }
                     }
                 } else if let draft = model.draft {
-                    CheckInForm(draft: draft)
+                    CheckInStepper(draft: draft)
                 } else {
                     ProgressView()
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.bg)
             .navigationTitle(model.draft?.editingId == nil ? "New check-in" : "Edit check-in")
             .navigationBarTitleDisplayMode(.inline)
@@ -34,53 +36,150 @@ struct CheckInTab: View {
     }
 }
 
-private struct CheckInForm: View {
+// MARK: - Stepper
+
+private struct CheckInStepper: View {
     @Environment(AppModel.self) private var model
     let draft: CheckInDraft
+
+    /// The row whose 0–5 importance control is showing (one at a time).
+    @State private var openImportance: String?
+    /// Top-level areas whose note field was opened with "+ Add note".
+    @State private var openNotes: Set<String> = []
+    /// Parents inside a step whose sub-areas are hidden.
     @State private var collapsed: Set<String> = []
+    @FocusState private var noteFocused: Bool
+    @AccessibilityFocusState private var titleFocused: Bool
+
+    /// Index of the Review step.
+    private var reviewIndex: Int { model.tree.tops.count }
+    private var step: Int { min(max(0, model.checkInStep), reviewIndex) }
 
     var body: some View {
         let tree = model.tree
         let live = draft.asCheckIn(tree: tree)
+        let top: Area? = step < reviewIndex ? tree.tops[step] : nil
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("For each area: how it is going (0–10) and how much it matters to you right now (0–5, where 0 means it doesn't count for now).")
+            VStack(alignment: .leading, spacing: 0) {
+                if let top {
+                    areaStep(top, tree: tree, live: live)
+                } else {
+                    ReviewStep(draft: draft, live: live, onJump: go)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 16)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+        }
+        // A new step starts at the top.
+        .id(step)
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) { header(top: top, tree: tree, live: live) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    // MARK: Header
+
+    private func header(top: Area?, tree: AreaTree, live: CheckIn) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 8) {
+                (Text(draft.editingId == nil ? "New check-in" : "Edit check-in")
+                    + (model.draftDirty ? Text(" · Unsaved").foregroundColor(Palette.acc) : Text("")))
                     .font(Typo.small)
                     .foregroundStyle(Palette.mut)
-
-                DatePicker("Date", selection: dateBinding, displayedComponents: .date)
-                    .font(Typo.body)
-
-                ForEach(tree.tops) { top in
-                    Card {
-                        AreaInputRow(area: top, depth: 0, tree: tree, draft: draft, live: live,
-                                     isCollapsed: collapsed.contains(top.id)) { toggle(top.id) }
-                        if !collapsed.contains(top.id) {
-                            ForEach(visibleDescendants(of: top, tree: tree)) { row in
-                                AreaInputRow(area: row.area, depth: row.depth, tree: tree, draft: draft, live: live,
-                                             isCollapsed: collapsed.contains(row.area.id)) { toggle(row.area.id) }
-                            }
-                        }
-                        TextField("Note (optional)", text: noteBinding(top.id), axis: .vertical)
-                            .lineLimit(1...4)
-                            .font(Typo.body)
-                            .padding(10)
-                            .background(Palette.bg, in: RoundedRectangle(cornerRadius: Metrics.buttonRadius, style: .continuous))
-                            .accessibilityLabel("Note for \(top.name)")
-                    }
+                Spacer(minLength: 8)
+                jumpMenu(tree: tree, live: live)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(top?.name ?? "Review")
+                    .font(Typo.title)
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($titleFocused)
+                Spacer(minLength: 8)
+                if let top {
+                    Text(Format.score(tree.score(live, top)))
+                        .font(Typo.title.monospacedDigit())
+                        .foregroundStyle(Palette.ink)
+                        .accessibilityLabel("\(top.name) score")
+                        .accessibilityValue(Format.score(tree.score(live, top)))
                 }
+            }
+            ProgressView(value: Double(step + 1), total: Double(reviewIndex + 1))
+                .tint(Palette.pet)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .background(Palette.bg)
+    }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Reflection").font(Typo.section).foregroundStyle(Palette.ink)
-                    TextField("What changed since last time? What one thing will you do before the next check-in?",
-                              text: reflectionBinding, axis: .vertical)
-                        .lineLimit(3...10)
-                        .font(Typo.body)
-                        .padding(12)
-                        .background(Palette.pane, in: RoundedRectangle(cornerRadius: Metrics.buttonRadius, style: .continuous))
+    /// "2 of 8 ⌄": every top-level area with its current score, plus "Review and save".
+    private func jumpMenu(tree: AreaTree, live: CheckIn) -> some View {
+        Menu {
+            ForEach(Array(tree.tops.enumerated()), id: \.element.id) { index, area in
+                Button {
+                    go(index)
+                } label: {
+                    Text(area.name)
+                    Text(jumpSubtitle(area, index: index, tree: tree, live: live))
                 }
+            }
+            Divider()
+            Button {
+                go(reviewIndex)
+            } label: {
+                Text("Review and save")
+                if step == reviewIndex { Text("Current step") }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(step < reviewIndex ? "\(step + 1) of \(reviewIndex)" : "Review")
+                    .monospacedDigit()
+                Image(systemName: "chevron.down")
+                    .imageScale(.small)
+            }
+            .font(Typo.body.weight(.semibold))
+            .foregroundStyle(Palette.ink)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(Palette.pane, in: Capsule())
+            .frame(minHeight: Metrics.minTouch)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(step < reviewIndex ? "Area \(step + 1) of \(reviewIndex)" : "Review")
+        .accessibilityHint("Jump to another step")
+    }
 
+    private func jumpSubtitle(_ area: Area, index: Int, tree: AreaTree, live: CheckIn) -> String {
+        var parts: [String] = []
+        if index == step { parts.append("Current step") }
+        parts.append("Score \(Format.score(tree.score(live, area)))")
+        if draft.importance(of: area) == 0 { parts.append("not counted") }
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: Bottom bar
+
+    private var bottomBar: some View {
+        HStack(spacing: 12) {
+            Button("Back") { go(step - 1) }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(step == 0)
+                .opacity(step == 0 ? 0.5 : 1)
+            if step < reviewIndex {
+                Button(step == reviewIndex - 1 ? "Review" : "Next") { go(step + 1) }
+                    .buttonStyle(PrimaryButtonStyle())
+            } else {
                 Button {
                     Task { await model.saveDraft() }
                 } label: {
@@ -88,21 +187,107 @@ private struct CheckInForm: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(model.isSaving)
-
-                if model.draftDirty || draft.editingId != nil {
-                    Button("Discard changes", role: .destructive) { model.discardDraft() }
-                        .buttonStyle(SecondaryButtonStyle())
-                }
             }
-            .padding(16)
-            .frame(maxWidth: 700)
-            .frame(maxWidth: .infinity)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            DraftSummary(checkIn: live, previous: model.draftPrevious)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .background(Palette.bg)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Palette.line).frame(height: 1)
         }
     }
+
+    private func go(_ index: Int) {
+        openImportance = nil
+        noteFocused = false
+        model.checkInStep = max(0, min(reviewIndex, index))
+        titleFocused = true
+    }
+
+    // MARK: Area step
+
+    @ViewBuilder
+    private func areaStep(_ top: Area, tree: AreaTree, live: CheckIn) -> some View {
+        let isLeaf = !tree.hasKids(top.id)
+
+        // The step's own area: its importance chip, and its slider when it has no sub-areas.
+        VStack(alignment: .leading, spacing: 8) {
+            ImportanceChip(area: top, value: draft.importance(of: top), isOpen: openImportance == top.id) {
+                toggleImportance(top.id)
+            }
+            if openImportance == top.id {
+                ImportancePicker(area: top, selection: importanceBinding(top))
+            }
+            if isLeaf {
+                ScoreSlider(area: top, value: draft.score(of: top), binding: scoreBinding(top))
+            }
+        }
+        .opacity(draft.importance(of: top) == 0 ? 0.55 : 1)
+        .padding(.bottom, 8)
+
+        if !isLeaf {
+            ForEach(visibleDescendants(of: top, tree: tree)) { row in
+                Rectangle().fill(Palette.line).frame(height: 1)
+                StepRow(
+                    area: row.area,
+                    depth: row.depth,
+                    hasKids: tree.hasKids(row.area.id),
+                    score: tree.hasKids(row.area.id) ? tree.score(live, row.area) : Optional(draft.score(of: row.area)),
+                    importance: draft.importance(of: row.area),
+                    isCollapsed: collapsed.contains(row.area.id),
+                    isImportanceOpen: openImportance == row.area.id,
+                    onToggleCollapsed: { toggleCollapsed(row.area.id) },
+                    onToggleImportance: { toggleImportance(row.area.id) },
+                    importanceBinding: importanceBinding(row.area),
+                    scoreBinding: scoreBinding(row.area)
+                )
+            }
+            Rectangle().fill(Palette.line).frame(height: 1)
+        }
+
+        noteField(top)
+            .padding(.top, 12)
+    }
+
+    @ViewBuilder
+    private func noteField(_ top: Area) -> some View {
+        let text = draft.notes[top.id] ?? ""
+        if openNotes.contains(top.id) || !text.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Note on \(top.name)")
+                    .font(Typo.small)
+                    .foregroundStyle(Palette.mut)
+                    .accessibilityHidden(true)
+                TextField("", text: noteBinding(top.id), axis: .vertical)
+                    .lineLimit(2...6)
+                    .font(Typo.body)
+                    .focused($noteFocused)
+                    .padding(10)
+                    .background(Palette.pane, in: RoundedRectangle(cornerRadius: Metrics.buttonRadius, style: .continuous))
+                    .accessibilityLabel("Note on \(top.name)")
+            }
+        } else {
+            Button {
+                openNotes.insert(top.id)
+                // Focus once the field exists.
+                Task {
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    noteFocused = true
+                }
+            } label: {
+                Text("+ Add note")
+                    .font(Typo.body.weight(.medium))
+                    .foregroundStyle(Palette.pet)
+                    .frame(minHeight: Metrics.minTouch)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Add note on \(top.name)")
+        }
+    }
+
+    // MARK: State helpers
 
     /// Descendants of `top` in tree order, skipping the branches under collapsed areas.
     private func visibleDescendants(of top: Area, tree: AreaTree) -> [TreeRow] {
@@ -119,10 +304,352 @@ private struct CheckInForm: View {
         return out
     }
 
-    private func toggle(_ id: String) {
+    private func toggleCollapsed(_ id: String) {
         withAnimation(.easeInOut(duration: 0.15)) {
             if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
         }
+    }
+
+    private func toggleImportance(_ id: String) {
+        withAnimation(.easeInOut(duration: 0.15)) {
+            openImportance = openImportance == id ? nil : id
+        }
+    }
+
+    private func importanceBinding(_ area: Area) -> Binding<Int> {
+        Binding(
+            get: { draft.importance(of: area) },
+            set: { newValue in
+                model.updateDraft { $0.importance[area.id] = newValue }
+                // Picking a value closes the control.
+                withAnimation(.easeInOut(duration: 0.15)) { openImportance = nil }
+            }
+        )
+    }
+
+    private func scoreBinding(_ area: Area) -> Binding<Double> {
+        Binding(
+            get: { draft.score(of: area) },
+            set: { newValue in
+                model.updateDraft { $0.scores[area.id] = min(10, max(0, newValue.rounded())) }
+            }
+        )
+    }
+
+    private func noteBinding(_ id: String) -> Binding<String> {
+        Binding(
+            get: { draft.notes[id] ?? "" },
+            set: { newValue in model.updateDraft { $0.notes[id] = String(newValue.prefix(1000)) } }
+        )
+    }
+}
+
+// MARK: - Rows
+
+/// A row inside a step: a bottom-level area (name, chip, score, slider) or a parent group header
+/// (collapse chevron, chip, live score). Indented with a thin rule below the first level.
+private struct StepRow: View {
+    let area: Area
+    /// 1 for the step area's children.
+    let depth: Int
+    let hasKids: Bool
+    let score: Double?
+    let importance: Int
+    let isCollapsed: Bool
+    let isImportanceOpen: Bool
+    let onToggleCollapsed: () -> Void
+    let onToggleImportance: () -> Void
+    let importanceBinding: Binding<Int>
+    let scoreBinding: Binding<Double>
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if depth > 1 {
+                Rectangle()
+                    .fill(Palette.pet.opacity(0.3))
+                    .frame(width: 2)
+                    .padding(.leading, CGFloat(depth - 2) * 12)
+                    .padding(.trailing, 12)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 8) {
+                    if hasKids {
+                        Button(action: onToggleCollapsed) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "chevron.down")
+                                    .imageScale(.small)
+                                    .rotationEffect(.degrees(isCollapsed ? -90 : 0))
+                                Text(area.name)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            .foregroundStyle(Palette.ink)
+                            .frame(minHeight: Metrics.minTouch)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(area.name)
+                        .accessibilityValue(isCollapsed ? "collapsed" : "expanded")
+                        .accessibilityHint("Shows or hides its sub-areas")
+                    } else {
+                        Text(area.name)
+                            .foregroundStyle(Palette.ink)
+                            .frame(minHeight: Metrics.minTouch, alignment: .leading)
+                            .accessibilityHidden(true)
+                    }
+                    Spacer(minLength: 4)
+                    ImportanceChip(area: area, value: importance, isOpen: isImportanceOpen, onTap: onToggleImportance)
+                    Text(Format.score(score))
+                        .font(Typo.section.monospacedDigit())
+                        .foregroundStyle(hasKids ? Palette.mut : Palette.ink)
+                        .frame(minWidth: 28, alignment: .trailing)
+                        .accessibilityLabel(hasKids ? "\(area.name) score" : "")
+                        .accessibilityValue(hasKids ? Format.score(score) : "")
+                        .accessibilityHidden(!hasKids)
+                }
+                .font(Typo.body)
+
+                if isImportanceOpen {
+                    ImportancePicker(area: area, selection: importanceBinding)
+                }
+                if !hasKids {
+                    ScoreSlider(area: area, value: score ?? 5, binding: scoreBinding)
+                }
+            }
+            .padding(.vertical, 4)
+            .opacity(importance == 0 ? 0.55 : 1)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// "Importance N": tapping it shows the 0–5 control for that row only.
+private struct ImportanceChip: View {
+    let area: Area
+    let value: Int
+    let isOpen: Bool
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            Text("Importance \(value)")
+                .font(Typo.small.weight(.medium))
+                .monospacedDigit()
+                .lineLimit(1)
+                .foregroundStyle(isOpen ? Palette.bg : Palette.mut)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(isOpen ? Palette.ink : Palette.pane, in: Capsule())
+                .frame(minHeight: Metrics.minTouch)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel("Importance of \(area.name)")
+        .accessibilityValue(valueDescription)
+        .accessibilityHint(isOpen ? "Hides the importance choices" : "Shows importance choices from 0 to 5")
+    }
+}
+
+private extension ImportanceChip {
+    var valueDescription: String {
+        let state = isOpen ? "expanded" : "collapsed"
+        return value == 0 ? "0, not counted, \(state)" : "\(value), \(state)"
+    }
+}
+
+private struct ImportancePicker: View {
+    let area: Area
+    let selection: Binding<Int>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Picker("Importance of \(area.name)", selection: selection) {
+                ForEach(0...5, id: \.self) { n in
+                    Text("\(n)").tag(n)
+                }
+            }
+            .pickerStyle(.segmented)
+            Text("0 = not counted for now")
+                .font(Typo.small)
+                .foregroundStyle(Palette.mut)
+        }
+        .padding(.bottom, 4)
+    }
+}
+
+private struct ScoreSlider: View {
+    let area: Area
+    let value: Double
+    let binding: Binding<Double>
+
+    var body: some View {
+        Slider(value: binding, in: 0...10, step: 1) {
+            Text("Score for \(area.name)")
+        }
+        .tint(Palette.pet)
+        .accessibilityLabel(area.name)
+        .accessibilityValue("\(Int(value)) out of 10")
+    }
+}
+
+// MARK: - Review
+
+/// An area whose score or importance differs from the previous check-in.
+private struct ReviewChange: Identifiable {
+    let area: Area
+    let top: Area
+    let topIndex: Int
+    let from: Double?
+    let to: Double?
+    let importanceFrom: Int
+    let importanceTo: Int
+    var id: String { area.id }
+}
+
+private struct ReviewStep: View {
+    @Environment(AppModel.self) private var model
+    let draft: CheckInDraft
+    let live: CheckIn
+    let onJump: (Int) -> Void
+
+    var body: some View {
+        let tree = model.tree
+        let prev = model.draftPrevious
+        let o = tree.overall(live)
+        let po = tree.overall(prev)
+        let change = (o != nil && po != nil) ? Format.change(o! - po!, oneDecimal: true) : nil
+        let list = changes(tree: tree, previous: prev)
+
+        VStack(alignment: .leading, spacing: 16) {
+            DatePicker("Date", selection: dateBinding, displayedComponents: .date)
+                .font(Typo.body)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Overall").font(Typo.body.weight(.semibold)).foregroundStyle(Palette.ink)
+                    Text(Format.overall(o)).font(Typo.bigNumber).foregroundStyle(Palette.ink)
+                    if let change {
+                        Text(change)
+                            .font(Typo.body.weight(.semibold))
+                            .foregroundStyle(change.hasPrefix("+") ? Palette.up : Palette.acc)
+                    }
+                }
+                Text(prev.map { "vs \(Format.overall(po)) on \(CalendarDate.display($0.date))" } ?? "First check-in")
+                    .font(Typo.small)
+                    .foregroundStyle(Palette.mut)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.pane, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+            .accessibilityElement(children: .combine)
+
+            if let prev {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(list.isEmpty
+                         ? "No changes since \(CalendarDate.display(prev.date))"
+                         : "Changed since \(CalendarDate.display(prev.date))")
+                        .font(Typo.body.weight(.semibold))
+                        .foregroundStyle(Palette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.bottom, 4)
+                    ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 { Rectangle().fill(Palette.line).frame(height: 1) }
+                        changeRow(item)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Reflection").font(Typo.section).foregroundStyle(Palette.ink)
+                TextField("What changed since last time? What one thing will you do before the next check-in?",
+                          text: reflectionBinding, axis: .vertical)
+                    .lineLimit(3...10)
+                    .font(Typo.body)
+                    .padding(12)
+                    .background(Palette.pane, in: RoundedRectangle(cornerRadius: Metrics.buttonRadius, style: .continuous))
+                    .accessibilityLabel("Reflection")
+            }
+
+            if model.draftDirty || draft.editingId != nil {
+                Button("Discard changes", role: .destructive) { model.discardDraft() }
+                    .buttonStyle(SecondaryButtonStyle(foreground: Palette.acc))
+            }
+        }
+    }
+
+    private func changeRow(_ item: ReviewChange) -> some View {
+        let scoreDelta: String? = {
+            guard let f = item.from, let t = item.to else { return nil }
+            return Format.change(t - f)
+        }()
+        let importanceChanged = item.importanceFrom != item.importanceTo
+
+        return Button {
+            onJump(item.topIndex)
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                (Text(item.area.name).foregroundColor(Palette.ink)
+                    + (item.top.id != item.area.id
+                        ? Text(" · \(item.top.name)").font(Typo.small).foregroundColor(Palette.mut)
+                        : Text("")))
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) {
+                    if let scoreDelta {
+                        Text("\(Format.score(item.from)) → \(Format.score(item.to)) ").foregroundColor(Palette.mut)
+                            + Text(scoreDelta).bold().foregroundColor(scoreDelta.hasPrefix("+") ? Palette.up : Palette.acc)
+                    }
+                    if importanceChanged {
+                        Text("importance \(item.importanceFrom) → \(item.importanceTo)")
+                            .foregroundStyle(Palette.mut)
+                    }
+                }
+                .font(Typo.small)
+            }
+            .font(Typo.body)
+            .frame(minHeight: Metrics.minTouch)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(changeDescription(item, scoreDelta: scoreDelta))
+        .accessibilityHint("Opens its step to edit")
+    }
+
+    private func changeDescription(_ item: ReviewChange, scoreDelta: String?) -> String {
+        var parts = [item.area.name]
+        if item.top.id != item.area.id { parts[0] += " in \(item.top.name)" }
+        if scoreDelta != nil {
+            parts.append("score \(Format.score(item.from)) to \(Format.score(item.to))")
+        }
+        if item.importanceFrom != item.importanceTo {
+            parts.append("importance \(item.importanceFrom) to \(item.importanceTo)")
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    /// Areas (in tree order) whose score, to one decimal, or importance differs from `previous`.
+    private func changes(tree: AreaTree, previous: CheckIn?) -> [ReviewChange] {
+        guard let previous else { return [] }
+        var out: [ReviewChange] = []
+        for (index, top) in tree.tops.enumerated() {
+            for area in [top] + tree.descendants(of: top.id) {
+                let s = tree.score(live, area)
+                let ps = tree.score(previous, area)
+                let w = tree.importance(live, area)
+                let pw = tree.importance(previous, area)
+                var scoreChanged = false
+                if let s, let ps { scoreChanged = Format.round1(s) != Format.round1(ps) }
+                if scoreChanged || w != pw {
+                    out.append(ReviewChange(
+                        area: area, top: top, topIndex: index, from: ps, to: s,
+                        importanceFrom: pw, importanceTo: w
+                    ))
+                }
+            }
+        }
+        return out
     }
 
     private var dateBinding: Binding<Date> {
@@ -138,142 +665,16 @@ private struct CheckInForm: View {
             set: { newValue in model.updateDraft { $0.reflection = newValue } }
         )
     }
-
-    private func noteBinding(_ id: String) -> Binding<String> {
-        Binding(
-            get: { draft.notes[id] ?? "" },
-            set: { newValue in model.updateDraft { $0.notes[id] = String(newValue.prefix(1000)) } }
-        )
-    }
 }
 
-/// Sticky summary: the draft's overall score and its change.
-private struct DraftSummary: View {
-    @Environment(AppModel.self) private var model
-    let checkIn: CheckIn
-    let previous: CheckIn?
-
-    var body: some View {
-        let o = model.tree.overall(checkIn)
-        let po = model.tree.overall(previous)
-        let change = (o != nil && po != nil) ? Format.change(o! - po!, oneDecimal: true) : nil
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("Draft score").font(Typo.small).foregroundStyle(Palette.mut)
-            Text(Format.overall(o)).font(Typo.section.monospacedDigit()).foregroundStyle(Palette.ink)
-            if let change {
-                Text(change)
-                    .font(Typo.small.weight(.semibold))
-                    .foregroundStyle(change.hasPrefix("+") ? Palette.up : Palette.acc)
-            }
-            Spacer()
-            if model.draftDirty {
-                Text("Unsaved").font(Typo.small).foregroundStyle(Palette.mut)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(.bar)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// One area: name, a 0–10 slider (bottom-level) or the computed score (parents), and importance 0–5.
-private struct AreaInputRow: View {
-    @Environment(AppModel.self) private var model
-    let area: Area
-    let depth: Int
-    let tree: AreaTree
-    let draft: CheckInDraft
-    let live: CheckIn
-    let isCollapsed: Bool
-    let onToggle: () -> Void
-
-    var body: some View {
-        let hasKids = tree.hasKids(area.id)
-        HStack(spacing: 0) {
-            if depth > 0 {
-                Rectangle()
-                    .fill(Palette.line)
-                    .frame(width: 1)
-                    .padding(.leading, CGFloat(depth - 1) * 14)
-                    .padding(.trailing, 12)
-                    .accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
-                    if hasKids {
-                        Button(action: onToggle) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "chevron.right")
-                                    .rotationEffect(.degrees(isCollapsed ? 0 : 90))
-                                    .imageScale(.small)
-                                Text(area.name).fontWeight(depth == 0 ? .semibold : .medium)
-                            }
-                            .foregroundStyle(Palette.ink)
-                            .frame(minHeight: Metrics.minTouch)
-                        }
-                        .accessibilityLabel(area.name)
-                        .accessibilityValue(isCollapsed ? "collapsed" : "expanded")
-                        .accessibilityHint("Shows or hides its sub-areas")
-                    } else {
-                        Text(area.name)
-                            .fontWeight(depth == 0 ? .semibold : .regular)
-                            .foregroundStyle(Palette.ink)
-                    }
-                    Spacer()
-                    Text(Format.score(hasKids ? tree.score(live, area) : Optional(draft.score(of: area))))
-                        .font(Typo.section.monospacedDigit())
-                        .foregroundStyle(hasKids ? Palette.mut : Palette.ink)
-                        .accessibilityLabel(hasKids ? "Computed score \(Format.score(tree.score(live, area)))" : "")
-                        .accessibilityHidden(!hasKids)
-                }
-                .font(Typo.body)
-
-                if !hasKids {
-                    Slider(value: scoreBinding, in: 0...10, step: 1) {
-                        Text("Score for \(area.name)")
-                    } minimumValueLabel: {
-                        Text("0").font(Typo.small).foregroundStyle(Palette.mut)
-                    } maximumValueLabel: {
-                        Text("10").font(Typo.small).foregroundStyle(Palette.mut)
-                    }
-                    .tint(Palette.pet)
-                    .accessibilityValue("\(Int(draft.score(of: area))) out of 10")
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Importance").font(Typo.small).foregroundStyle(Palette.mut)
-                    Picker("Importance of \(area.name)", selection: importanceBinding) {
-                        ForEach(0...5, id: \.self) { n in
-                            Text("\(n)").tag(n)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-            }
-            .padding(.vertical, 6)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var scoreBinding: Binding<Double> {
-        Binding(
-            get: { draft.score(of: area) },
-            set: { newValue in
-                model.updateDraft { $0.scores[area.id] = min(10, max(0, newValue.rounded())) }
-            }
-        )
-    }
-
-    private var importanceBinding: Binding<Int> {
-        Binding(
-            get: { draft.importance(of: area) },
-            set: { newValue in model.updateDraft { $0.importance[area.id] = newValue } }
-        )
-    }
-}
-
-#Preview {
+#Preview("Step") {
     let model = AppModel.preview(tab: .checkIn)
+    return CheckInTab().environment(model)
+}
+
+#Preview("Review") {
+    let model = AppModel.preview(tab: .checkIn)
+    model.ensureDraft()
+    model.checkInStep = model.tree.tops.count
     return CheckInTab().environment(model)
 }
