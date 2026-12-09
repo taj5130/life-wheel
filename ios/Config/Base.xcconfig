@@ -1,0 +1,9 @@
+// Shared build settings for the LifeWheel app target (both Debug and Release).
+// Your Supabase URL and anon key live in Secrets.xcconfig, which is gitignored.
+// "#include?" makes it optional: without it the values are empty and the app runs in demo mode.
+
+SUPABASE_URL =
+SUPABASE_ANON_KEY =
+DEVELOPMENT_TEAM =
+
+#include? "Secrets.xcconfig"

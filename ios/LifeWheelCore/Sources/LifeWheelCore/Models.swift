@@ -1,0 +1,116 @@
+import Foundation
+
+/// A life area. Areas form a tree: `parentId == nil` is a top-level area.
+/// Mirrors the shared `Area` shape in spec/SPEC.md section 2.
+public struct Area: Identifiable, Hashable, Codable, Sendable {
+    public var id: String
+    public var parentId: String?
+    public var name: String
+    public var sortOrder: Int
+    public var defaultImportance: Int
+    public var archived: Bool
+
+    public init(id: String, parentId: String?, name: String, sortOrder: Int, defaultImportance: Int, archived: Bool = false) {
+        self.id = id
+        self.parentId = parentId
+        self.name = name
+        self.sortOrder = sortOrder
+        self.defaultImportance = defaultImportance
+        self.archived = archived
+    }
+}
+
+/// One area's values inside a check-in.
+public struct CheckInItem: Hashable, Codable, Sendable {
+    /// 0 to 10, only for bottom-level areas; nil for parents.
+    public var score: Double?
+    /// 0 to 5. 0 drops the area (and its branch) out of every average.
+    public var importance: Int
+    /// Only for top-level areas.
+    public var note: String?
+
+    public init(score: Double?, importance: Int, note: String? = nil) {
+        self.score = score
+        self.importance = importance
+        self.note = note
+    }
+}
+
+/// A check-in. `date` is a calendar date "YYYY-MM-DD" (never converted through UTC);
+/// `createdAt` is an ISO timestamp string used only to order check-ins on the same date.
+public struct CheckIn: Identifiable, Hashable, Codable, Sendable {
+    public var id: String
+    public var date: String
+    public var createdAt: String
+    public var reflection: String
+    public var items: [String: CheckInItem]
+
+    public init(id: String, date: String, createdAt: String, reflection: String = "", items: [String: CheckInItem]) {
+        self.id = id
+        self.date = date
+        self.createdAt = createdAt
+        self.reflection = reflection
+        self.items = items
+    }
+}
+
+/// One row of the `save_check_in` payload (`p_items`).
+public struct SaveItem: Hashable, Sendable {
+    public var areaId: String
+    public var score: Int?
+    public var importance: Int
+    public var note: String?
+
+    public init(areaId: String, score: Int?, importance: Int, note: String?) {
+        self.areaId = areaId
+        self.score = score
+        self.importance = importance
+        self.note = note
+    }
+}
+
+/// Check-in ordering (spec section 3, rule 2): by date, then createdAt.
+public enum CheckInOrder {
+    /// Stable, like the reference's Array.prototype.sort: exact ties keep their input order.
+    public static func sorted(_ list: [CheckIn]) -> [CheckIn] {
+        list.enumerated()
+            .sorted { x, y in
+                let a = x.element, b = y.element
+                if a.date != b.date { return a.date < b.date }
+                if a.createdAt != b.createdAt { return a.createdAt < b.createdAt }
+                return x.offset < y.offset
+            }
+            .map(\.element)
+    }
+
+    /// The check-in immediately before `id` in `sorted`, or nil.
+    public static func previous(of id: String, in sorted: [CheckIn]) -> CheckIn? {
+        guard let i = sorted.firstIndex(where: { $0.id == id }), i > 0 else { return nil }
+        return sorted[i - 1]
+    }
+}
+
+/// The suggested starter areas (spec section 4, "Starter areas").
+public enum StarterAreas {
+    public struct Node: Sendable {
+        public let name: String
+        public let importance: Int
+        public let children: [Node]
+        public init(_ name: String, _ importance: Int, _ children: [Node] = []) {
+            self.name = name
+            self.importance = importance
+            self.children = children
+        }
+    }
+
+    public static let tree: [Node] = [
+        Node("Health & body", 5, [Node("Sleep", 5), Node("Movement", 4), Node("Food", 3)]),
+        Node("Work & career", 4),
+        Node("Money", 3),
+        Node("Partner & love", 4),
+        Node("Family & friends", 4),
+        Node("Fun & play", 2),
+        Node("Growth & learning", 3),
+        Node("Home & surroundings", 2),
+    ]
+}
