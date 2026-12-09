@@ -1,0 +1,2326 @@
+{
+ "tolerance": 0.000001,
+ "cases": [
+  {
+   "name": "starter areas, three check-ins (out of order on purpose)",
+   "areas": [
+    {
+     "id": "health",
+     "parentId": null,
+     "name": "Health & body",
+     "sortOrder": 0,
+     "defaultImportance": 5,
+     "archived": false
+    },
+    {
+     "id": "sleep",
+     "parentId": "health",
+     "name": "Sleep",
+     "sortOrder": 0,
+     "defaultImportance": 5,
+     "archived": false
+    },
+    {
+     "id": "bed",
+     "parentId": "sleep",
+     "name": "Consistent bedtime",
+     "sortOrder": 0,
+     "defaultImportance": 3,
+     "archived": false
+    },
+    {
+     "id": "quality",
+     "parentId": "sleep",
+     "name": "Sleep quality",
+     "sortOrder": 1,
+     "defaultImportance": 4,
+     "archived": false
+    },
+    {
+     "id": "move",
+     "parentId": "health",
+     "name": "Movement",
+     "sortOrder": 1,
+     "defaultImportance": 4,
+     "archived": false
+    },
+    {
+     "id": "food",
+     "parentId": "health",
+     "name": "Food",
+     "sortOrder": 2,
+     "defaultImportance": 3,
+     "archived": false
+    },
+    {
+     "id": "work",
+     "parentId": null,
+     "name": "Work & career",
+     "sortOrder": 1,
+     "defaultImportance": 4,
+     "archived": false
+    },
+    {
+     "id": "sat",
+     "parentId": "work",
+     "name": "Satisfaction",
+     "sortOrder": 0,
+     "defaultImportance": 4,
+     "archived": false
+    },
+    {
+     "id": "grow",
+     "parentId": "work",
+     "name": "Growth",
+     "sortOrder": 1,
+     "defaultImportance": 3,
+     "archived": false
+    },
+    {
+     "id": "load",
+     "parentId": "work",
+     "name": "Workload",
+     "sortOrder": 2,
+     "defaultImportance": 3,
+     "archived": false
+    },
+    {
+     "id": "money",
+     "parentId": null,
+     "name": "Money",
+     "sortOrder": 2,
+     "defaultImportance": 3,
+     "archived": false
+    },
+    {
+     "id": "love",
+     "parentId": null,
+     "name": "Partner & love",
+     "sortOrder": 3,
+     "defaultImportance": 4,
+     "archived": false
+    },
+    {
+     "id": "fam",
+     "parentId": null,
+     "name": "Family & friends",
+     "sortOrder": 4,
+     "defaultImportance": 4,
+     "archived": false
+    },
+    {
+     "id": "fun",
+     "parentId": null,
+     "name": "Fun & play",
+     "sortOrder": 5,
+     "defaultImportance": 2,
+     "archived": false
+    },
+    {
+     "id": "learn",
+     "parentId": null,
+     "name": "Growth & learning",
+     "sortOrder": 6,
+     "defaultImportance": 3,
+     "archived": false
+    },
+    {
+     "id": "home",
+     "parentId": null,
+     "name": "Home & surroundings",
+     "sortOrder": 7,
+     "defaultImportance": 2,
+     "archived": false
+    }
+   ],
+   "checkIns": [
+    {
+     "id": "c1",
+     "date": "2026-09-16",
+     "createdAt": "2026-09-16T12:00:00Z",
+     "reflection": "Busy quarter.",
+     "items": {
+      "health": {
+       "score": null,
+       "importance": 4,
+       "note": null
+      },
+      "sleep": {
+       "score": null,
+       "importance": 5,
+       "note": null
+      },
+      "bed": {
+       "score": 3,
+       "importance": 3,
+       "note": null
+      },
+      "quality": {
+       "score": 5,
+       "importance": 4,
+       "note": null
+      },
+      "move": {
+       "score": 5,
+       "importance": 4,
+       "note": null
+      },
+      "food": {
+       "score": 6,
+       "importance": 3,
+       "note": null
+      },
+      "work": {
+       "score": null,
+       "importance": 5,
+       "note": null
+      },
+      "sat": {
+       "score": 6,
+       "importance": 4,
+       "note": null
+      },
+      "grow": {
+       "score": 5,
+       "importance": 3,
+       "note": null
+      },
+      "load": {
+       "score": 6,
+       "importance": 3,
+       "note": null
+      },
+      "money": {
+       "score": 4,
+       "importance": 3,
+       "note": null
+      },
+      "love": {
+       "score": 6,
+       "importance": 3,
+       "note": null
+      },
+      "fam": {
+       "score": 7,
+       "importance": 4,
+       "note": null
+      },
+      "fun": {
+       "score": 3,
+       "importance": 2,
+       "note": null
+      },
+      "learn": {
+       "score": 5,
+       "importance": 3,
+       "note": null
+      },
+      "home": {
+       "score": 6,
+       "importance": 2,
+       "note": null
+      }
+     }
+    },
+    {
+     "id": "c3",
+     "date": "2026-12-03",
+     "createdAt": "2026-12-03T12:00:00Z",
+     "reflection": "Barely talk at dinner.",
+     "items": {
+      "health": {
+       "score": null,
+       "importance": 5,
+       "note": null
+      },
+      "sleep": {
+       "score": null,
+       "importance": 5,
+       "note": null
+      },
+      "bed": {
+       "score": 4,
+       "importance": 3,
+       "note": null
+      },
+      "quality": {
+       "score": 6,
+       "importance": 4,
+       "note": null
+      },
+      "move": {
+       "score": 7,
+       "importance": 4,
+       "note": null
+      },
+      "food": {
+       "score": 6,
+       "importance": 3,
+       "note": null
+      },
+      "work": {
+       "score": null,
+       "importance": 4,
+       "note": null
+      },
+      "sat": {
+       "score": 7,
+       "importance": 4,
+       "note": null
+      },
+      "grow": {
+       "score": 8,
+       "importance": 3,
+       "note": null
+      },
+      "load": {
+       "score": 6,
+       "importance": 3,
+       "note": null
+      },
+      "money": {
+       "score": 5,
+       "importance": 3,
+       "note": null
+      },
+      "love": {
+       "score": 4,
+       "importance": 5,
+       "note": null
+      },
+      "fam": {
+       "score": 6,
+       "importance": 4,
+       "note": null
+      },
+      "fun": {
+       "score": 3,
+       "importance": 2,
+       "note": null
+      },
+      "learn": {
+       "score": 7,
+       "importance": 3,
+       "note": null
+      },
+      "home": {
+       "score": 7,
+       "importance": 2,
+       "note": null
+      }
+     }
+    },
+    {
+     "id": "c2",
+     "date": "2026-10-28",
+     "createdAt": "2026-10-28T12:00:00Z",
+     "reflection": "Started walking.",
+     "items": {
+      "health": {
+       "score": null,
+       "importance": 5,
+       "note": null
+      },
+      "sleep": {
+       "score": null,
+       "importance": 5,
+       "note": null
+      },
+      "bed": {
+       "score": 4,
+       "importance": 3,
+       "note": null
+      },
+      "quality": {
+       "score": 5,
+       "importance": 4,
+       "note": null
+      },
+      "move": {
+       "score": 6,
+       "importance": 4,
+       "note": null
+      },
+      "food": {
+       "score": 6,
+       "importance": 3,
+       "note": null
+      },
+      "work": {
+       "score": null,
+       "importance": 4,
+       "note": null
+      },
+      "sat": {
+       "score": 6,
+       "importance": 4,
+       "note": null
+      },
+      "grow": {
+       "score": 6,
+       "importance": 3,
+       "note": null
+      },
+      "load": {
+       "score": 5,
+       "importance": 3,
+       "note": null
+      },
+      "money": {
+       "score": 5,
+       "importance": 3,
+       "note": null
+      },
+      "love": {
+       "score": 5,
+       "importance": 4,
+       "note": null
+      },
+      "fam": {
+       "score": 7,
+       "importance": 4,
+       "note": null
+      },
+      "fun": {
+       "score": 4,
+       "importance": 2,
+       "note": null
+      },
+      "learn": {
+       "score": 6,
+       "importance": 3,
+       "note": null
+      },
+      "home": {
+       "score": 6,
+       "importance": 2,
+       "note": null
+      }
+     }
+    }
+   ],
+   "expect": {
+    "checkInOrder": [
+     "c1",
+     "c2",
+     "c3"
+    ],
+    "perCheckIn": [
+     {
+      "checkInId": "c1",
+      "previousId": null,
+      "overall": 5.348901,
+      "scores": {
+       "bed": 3,
+       "health": 4.892857,
+       "sat": 6,
+       "sleep": 4.142857,
+       "grow": 5,
+       "move": 5,
+       "quality": 5,
+       "work": 5.7,
+       "food": 6,
+       "money": 4,
+       "load": 6,
+       "love": 6,
+       "fam": 7,
+       "fun": 3,
+       "learn": 5,
+       "home": 6
+      },
+      "slices": {
+       "health": [
+        [
+         "bed",
+         0.178571
+        ],
+        [
+         "quality",
+         0.238095
+        ],
+        [
+         "move",
+         0.333333
+        ],
+        [
+         "food",
+         0.25
+        ]
+       ],
+       "work": [
+        [
+         "sat",
+         0.4
+        ],
+        [
+         "grow",
+         0.3
+        ],
+        [
+         "load",
+         0.3
+        ]
+       ],
+       "money": [
+        [
+         "money",
+         1
+        ]
+       ],
+       "love": [
+        [
+         "love",
+         1
+        ]
+       ],
+       "fam": [
+        [
+         "fam",
+         1
+        ]
+       ],
+       "fun": [
+        [
+         "fun",
+         1
+        ]
+       ],
+       "learn": [
+        [
+         "learn",
+         1
+        ]
+       ],
+       "home": [
+        [
+         "home",
+         1
+        ]
+       ]
+      },
+      "focus": [
+       {
+        "scope": null,
+        "rows": [
+         {
+          "areaId": "work",
+          "score": 5.7,
+          "importance": 5,
+          "priority": 21.5,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": {
+           "leafId": "sat",
+           "score": 6,
+           "weightedGap": 1.6
+          }
+         },
+         {
+          "areaId": "health",
+          "score": 4.892857,
+          "importance": 4,
+          "priority": 20.428571,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": {
+           "leafId": "move",
+           "score": 5,
+           "weightedGap": 1.666667
+          }
+         },
+         {
+          "areaId": "money",
+          "score": 4,
+          "importance": 3,
+          "priority": 18,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "learn",
+          "score": 5,
+          "importance": 3,
+          "priority": 15,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "fun",
+          "score": 3,
+          "importance": 2,
+          "priority": 14,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "fam",
+          "score": 7,
+          "importance": 4,
+          "priority": 12,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "love",
+          "score": 6,
+          "importance": 3,
+          "priority": 12,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "home",
+          "score": 6,
+          "importance": 2,
+          "priority": 8,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       },
+       {
+        "scope": "health",
+        "rows": [
+         {
+          "areaId": "sleep",
+          "score": 4.142857,
+          "importance": 5,
+          "priority": 29.285714,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": {
+           "leafId": "bed",
+           "score": 3,
+           "weightedGap": 3
+          }
+         },
+         {
+          "areaId": "move",
+          "score": 5,
+          "importance": 4,
+          "priority": 20,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "food",
+          "score": 6,
+          "importance": 3,
+          "priority": 12,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       },
+       {
+        "scope": "sleep",
+        "rows": [
+         {
+          "areaId": "bed",
+          "score": 3,
+          "importance": 3,
+          "priority": 21,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "quality",
+          "score": 5,
+          "importance": 4,
+          "priority": 20,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       },
+       {
+        "scope": "work",
+        "rows": [
+         {
+          "areaId": "sat",
+          "score": 6,
+          "importance": 4,
+          "priority": 16,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "grow",
+          "score": 5,
+          "importance": 3,
+          "priority": 15,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "load",
+          "score": 6,
+          "importance": 3,
+          "priority": 12,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       }
+      ]
+     },
+     {
+      "checkInId": "c2",
+      "previousId": "c1",
+      "overall": 5.586067,
+      "scores": {
+       "bed": 4,
+       "health": 5.404762,
+       "sat": 6,
+       "sleep": 4.571429,
+       "grow": 6,
+       "move": 6,
+       "quality": 5,
+       "work": 5.7,
+       "food": 6,
+       "money": 5,
+       "load": 5,
+       "love": 5,
+       "fam": 7,
+       "fun": 4,
+       "learn": 6,
+       "home": 6
+      },
+      "slices": {
+       "health": [
+        [
+         "bed",
+         0.178571
+        ],
+        [
+         "quality",
+         0.238095
+        ],
+        [
+         "move",
+         0.333333
+        ],
+        [
+         "food",
+         0.25
+        ]
+       ],
+       "work": [
+        [
+         "sat",
+         0.4
+        ],
+        [
+         "grow",
+         0.3
+        ],
+        [
+         "load",
+         0.3
+        ]
+       ],
+       "money": [
+        [
+         "money",
+         1
+        ]
+       ],
+       "love": [
+        [
+         "love",
+         1
+        ]
+       ],
+       "fam": [
+        [
+         "fam",
+         1
+        ]
+       ],
+       "fun": [
+        [
+         "fun",
+         1
+        ]
+       ],
+       "learn": [
+        [
+         "learn",
+         1
+        ]
+       ],
+       "home": [
+        [
+         "home",
+         1
+        ]
+       ]
+      },
+      "focus": [
+       {
+        "scope": null,
+        "rows": [
+         {
+          "areaId": "health",
+          "score": 5.404762,
+          "importance": 5,
+          "priority": 22.97619,
+          "scoreChange": 0.511905,
+          "importanceChange": 1,
+          "hot": true,
+          "drag": {
+           "leafId": "move",
+           "score": 6,
+           "weightedGap": 1.333333
+          }
+         },
+         {
+          "areaId": "love",
+          "score": 5,
+          "importance": 4,
+          "priority": 20,
+          "scoreChange": -1,
+          "importanceChange": 1,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "work",
+          "score": 5.7,
+          "importance": 4,
+          "priority": 17.2,
+          "scoreChange": 0,
+          "importanceChange": -1,
+          "hot": true,
+          "drag": {
+           "leafId": "sat",
+           "score": 6,
+           "weightedGap": 1.6
+          }
+         },
+         {
+          "areaId": "money",
+          "score": 5,
+          "importance": 3,
+          "priority": 15,
+          "scoreChange": 1,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "fam",
+          "score": 7,
+          "importance": 4,
+          "priority": 12,
+          "scoreChange": 0,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "learn",
+          "score": 6,
+          "importance": 3,
+          "priority": 12,
+          "scoreChange": 1,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "fun",
+          "score": 4,
+          "importance": 2,
+          "priority": 12,
+          "scoreChange": 1,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "home",
+          "score": 6,
+          "importance": 2,
+          "priority": 8,
+          "scoreChange": 0,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": [
+         {
+          "kind": "importanceRoseScoreDidNot",
+          "areaId": "love",
+          "fromImportance": 3,
+          "toImportance": 4,
+          "fromScore": 6,
+          "toScore": 5
+         }
+        ]
+       },
+       {
+        "scope": "health",
+        "rows": [
+         {
+          "areaId": "sleep",
+          "score": 4.571429,
+          "importance": 5,
+          "priority": 27.142857,
+          "scoreChange": 0.428571,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": {
+           "leafId": "quality",
+           "score": 5,
+           "weightedGap": 2.857143
+          }
+         },
+         {
+          "areaId": "move",
+          "score": 6,
+          "importance": 4,
+          "priority": 16,
+          "scoreChange": 1,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "food",
+          "score": 6,
+          "importance": 3,
+          "priority": 12,
+          "scoreChange": 0,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       },
+       {
+        "scope": "sleep",
+        "rows": [
+         {
+          "areaId": "quality",
+          "score": 5,
+          "importance": 4,
+          "priority": 20,
+          "scoreChange": 0,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "bed",
+          "score": 4,
+          "importance": 3,
+          "priority": 18,
+          "scoreChange": 1,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       },
+       {
+        "scope": "work",
+        "rows": [
+         {
+          "areaId": "sat",
+          "score": 6,
+          "importance": 4,
+          "priority": 16,
+          "scoreChange": 0,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "load",
+          "score": 5,
+          "importance": 3,
+          "priority": 15,
+          "scoreChange": -1,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "grow",
+          "score": 6,
+          "importance": 3,
+          "priority": 12,
+          "scoreChange": 1,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       }
+      ]
+     },
+     {
+      "checkInId": "c3",
+      "previousId": "c2",
+      "overall": 5.638605,
+      "scores": {
+       "bed": 4,
+       "health": 5.97619,
+       "sat": 7,
+       "sleep": 5.142857,
+       "grow": 8,
+       "move": 7,
+       "quality": 6,
+       "work": 7,
+       "food": 6,
+       "money": 5,
+       "load": 6,
+       "love": 4,
+       "fam": 6,
+       "fun": 3,
+       "learn": 7,
+       "home": 7
+      },
+      "slices": {
+       "health": [
+        [
+         "bed",
+         0.178571
+        ],
+        [
+         "quality",
+         0.238095
+        ],
+        [
+         "move",
+         0.333333
+        ],
+        [
+         "food",
+         0.25
+        ]
+       ],
+       "work": [
+        [
+         "sat",
+         0.4
+        ],
+        [
+         "grow",
+         0.3
+        ],
+        [
+         "load",
+         0.3
+        ]
+       ],
+       "money": [
+        [
+         "money",
+         1
+        ]
+       ],
+       "love": [
+        [
+         "love",
+         1
+        ]
+       ],
+       "fam": [
+        [
+         "fam",
+         1
+        ]
+       ],
+       "fun": [
+        [
+         "fun",
+         1
+        ]
+       ],
+       "learn": [
+        [
+         "learn",
+         1
+        ]
+       ],
+       "home": [
+        [
+         "home",
+         1
+        ]
+       ]
+      },
+      "focus": [
+       {
+        "scope": null,
+        "rows": [
+         {
+          "areaId": "love",
+          "score": 4,
+          "importance": 5,
+          "priority": 30,
+          "scoreChange": -1,
+          "importanceChange": 1,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "health",
+          "score": 5.97619,
+          "importance": 5,
+          "priority": 20.119048,
+          "scoreChange": 0.571429,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": {
+           "leafId": "bed",
+           "score": 4,
+           "weightedGap": 1.071429
+          }
+         },
+         {
+          "areaId": "fam",
+          "score": 6,
+          "importance": 4,
+          "priority": 16,
+          "scoreChange": -1,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "money",
+          "score": 5,
+          "importance": 3,
+          "priority": 15,
+          "scoreChange": 0,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "fun",
+          "score": 3,
+          "importance": 2,
+          "priority": 14,
+          "scoreChange": -1,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "work",
+          "score": 7,
+          "importance": 4,
+          "priority": 12,
+          "scoreChange": 1.3,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": {
+           "leafId": "sat",
+           "score": 7,
+           "weightedGap": 1.2
+          }
+         },
+         {
+          "areaId": "learn",
+          "score": 7,
+          "importance": 3,
+          "priority": 9,
+          "scoreChange": 1,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "home",
+          "score": 7,
+          "importance": 2,
+          "priority": 6,
+          "scoreChange": 1,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": [
+         {
+          "kind": "importanceRoseScoreDidNot",
+          "areaId": "love",
+          "fromImportance": 4,
+          "toImportance": 5,
+          "fromScore": 5,
+          "toScore": 4
+         }
+        ]
+       },
+       {
+        "scope": "health",
+        "rows": [
+         {
+          "areaId": "sleep",
+          "score": 5.142857,
+          "importance": 5,
+          "priority": 24.285714,
+          "scoreChange": 0.571429,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": {
+           "leafId": "bed",
+           "score": 4,
+           "weightedGap": 2.571429
+          }
+         },
+         {
+          "areaId": "move",
+          "score": 7,
+          "importance": 4,
+          "priority": 12,
+          "scoreChange": 1,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "food",
+          "score": 6,
+          "importance": 3,
+          "priority": 12,
+          "scoreChange": 0,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       },
+       {
+        "scope": "sleep",
+        "rows": [
+         {
+          "areaId": "bed",
+          "score": 4,
+          "importance": 3,
+          "priority": 18,
+          "scoreChange": 0,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "quality",
+          "score": 6,
+          "importance": 4,
+          "priority": 16,
+          "scoreChange": 1,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       },
+       {
+        "scope": "work",
+        "rows": [
+         {
+          "areaId": "sat",
+          "score": 7,
+          "importance": 4,
+          "priority": 12,
+          "scoreChange": 1,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "load",
+          "score": 6,
+          "importance": 3,
+          "priority": 12,
+          "scoreChange": 1,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "grow",
+          "score": 8,
+          "importance": 3,
+          "priority": 6,
+          "scoreChange": 2,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "edge cases",
+   "areas": [
+    {
+     "id": "a",
+     "parentId": null,
+     "name": "Alpha",
+     "sortOrder": 0,
+     "defaultImportance": 3,
+     "archived": false
+    },
+    {
+     "id": "a1",
+     "parentId": "a",
+     "name": "Alpha one",
+     "sortOrder": 0,
+     "defaultImportance": 2,
+     "archived": false
+    },
+    {
+     "id": "a2",
+     "parentId": "a",
+     "name": "Alpha two",
+     "sortOrder": 1,
+     "defaultImportance": 2,
+     "archived": false
+    },
+    {
+     "id": "b",
+     "parentId": null,
+     "name": "Bravo",
+     "sortOrder": 1,
+     "defaultImportance": 4,
+     "archived": false
+    },
+    {
+     "id": "b1",
+     "parentId": "b",
+     "name": "Bravo one",
+     "sortOrder": 0,
+     "defaultImportance": 3,
+     "archived": false
+    },
+    {
+     "id": "b2",
+     "parentId": "b",
+     "name": "Bravo two",
+     "sortOrder": 1,
+     "defaultImportance": 3,
+     "archived": false
+    },
+    {
+     "id": "c",
+     "parentId": null,
+     "name": "Charlie",
+     "sortOrder": 2,
+     "defaultImportance": 1,
+     "archived": false
+    },
+    {
+     "id": "d",
+     "parentId": null,
+     "name": "Delta",
+     "sortOrder": 3,
+     "defaultImportance": 3,
+     "archived": true
+    },
+    {
+     "id": "d1",
+     "parentId": "d",
+     "name": "Delta one",
+     "sortOrder": 0,
+     "defaultImportance": 3,
+     "archived": true
+    },
+    {
+     "id": "e1",
+     "parentId": "gone",
+     "name": "Echo orphan",
+     "sortOrder": 4,
+     "defaultImportance": 2,
+     "archived": false
+    },
+    {
+     "id": "z",
+     "parentId": null,
+     "name": "Zulu",
+     "sortOrder": 5,
+     "defaultImportance": 0,
+     "archived": false
+    }
+   ],
+   "checkIns": [
+    {
+     "id": "c1",
+     "date": "2026-01-10",
+     "createdAt": "2026-01-10T12:00:00Z",
+     "reflection": "",
+     "items": {
+      "a": {
+       "score": 6,
+       "importance": 3,
+       "note": null
+      },
+      "b1": {
+       "score": 4,
+       "importance": 3,
+       "note": null
+      },
+      "b2": {
+       "score": 8,
+       "importance": 3,
+       "note": null
+      },
+      "c": {
+       "score": 9,
+       "importance": 1,
+       "note": null
+      },
+      "d1": {
+       "score": 2,
+       "importance": 5,
+       "note": null
+      },
+      "e1": {
+       "score": 5,
+       "importance": 2,
+       "note": null
+      }
+     }
+    },
+    {
+     "id": "c2",
+     "date": "2026-02-10",
+     "createdAt": "2026-02-10T12:00:00Z",
+     "reflection": "",
+     "items": {
+      "a": {
+       "score": null,
+       "importance": 4,
+       "note": null
+      },
+      "a1": {
+       "score": 9,
+       "importance": 2,
+       "note": null
+      },
+      "b": {
+       "score": null,
+       "importance": 5,
+       "note": null
+      },
+      "b1": {
+       "score": 4,
+       "importance": 0,
+       "note": null
+      },
+      "b2": {
+       "score": 8,
+       "importance": 0,
+       "note": null
+      },
+      "c": {
+       "score": 9,
+       "importance": 2,
+       "note": null
+      },
+      "e1": {
+       "score": 5,
+       "importance": 2,
+       "note": null
+      },
+      "z": {
+       "score": 10,
+       "importance": 0,
+       "note": null
+      }
+     }
+    },
+    {
+     "id": "c3",
+     "date": "2026-02-10",
+     "createdAt": "2026-02-10T18:00:00Z",
+     "reflection": "",
+     "items": {}
+    }
+   ],
+   "expect": {
+    "checkInOrder": [
+     "c1",
+     "c2",
+     "c3"
+    ],
+    "perCheckIn": [
+     {
+      "checkInId": "c1",
+      "previousId": null,
+      "overall": 6.1,
+      "scores": {
+       "a": 6,
+       "a1": 6,
+       "b1": 4,
+       "a2": 6,
+       "b": 6,
+       "b2": 8,
+       "c": 9,
+       "e1": 5,
+       "z": null
+      },
+      "slices": {
+       "a": [
+        [
+         "a1",
+         0.5
+        ],
+        [
+         "a2",
+         0.5
+        ]
+       ],
+       "b": [
+        [
+         "b1",
+         0.5
+        ],
+        [
+         "b2",
+         0.5
+        ]
+       ],
+       "c": [
+        [
+         "c",
+         1
+        ]
+       ],
+       "e1": [
+        [
+         "e1",
+         1
+        ]
+       ],
+       "z": [
+        [
+         "z",
+         1
+        ]
+       ]
+      },
+      "focus": [
+       {
+        "scope": null,
+        "rows": [
+         {
+          "areaId": "b",
+          "score": 6,
+          "importance": 4,
+          "priority": 16,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": {
+           "leafId": "b1",
+           "score": 4,
+           "weightedGap": 3
+          }
+         },
+         {
+          "areaId": "a",
+          "score": 6,
+          "importance": 3,
+          "priority": 12,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": {
+           "leafId": "a1",
+           "score": 6,
+           "weightedGap": 2
+          }
+         },
+         {
+          "areaId": "e1",
+          "score": 5,
+          "importance": 2,
+          "priority": 10,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "c",
+          "score": 9,
+          "importance": 1,
+          "priority": 1,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "z",
+          "score": null,
+          "importance": 0,
+          "priority": 0,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": [
+         {
+          "kind": "lowImportanceHighScore",
+          "areaId": "c",
+          "score": 9,
+          "importance": 1
+         }
+        ]
+       },
+       {
+        "scope": "a",
+        "rows": [
+         {
+          "areaId": "a1",
+          "score": 6,
+          "importance": 2,
+          "priority": 8,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "a2",
+          "score": 6,
+          "importance": 2,
+          "priority": 8,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       },
+       {
+        "scope": "b",
+        "rows": [
+         {
+          "areaId": "b1",
+          "score": 4,
+          "importance": 3,
+          "priority": 18,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "b2",
+          "score": 8,
+          "importance": 3,
+          "priority": 6,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       }
+      ]
+     },
+     {
+      "checkInId": "c2",
+      "previousId": "c1",
+      "overall": 8,
+      "scores": {
+       "a": 9,
+       "a1": 9,
+       "b1": 4,
+       "a2": null,
+       "b": null,
+       "b2": 8,
+       "c": 9,
+       "e1": 5,
+       "z": 10
+      },
+      "slices": {
+       "a": [
+        [
+         "a1",
+         0.5
+        ],
+        [
+         "a2",
+         0.5
+        ]
+       ],
+       "b": [
+        [
+         "b",
+         1
+        ]
+       ],
+       "c": [
+        [
+         "c",
+         1
+        ]
+       ],
+       "e1": [
+        [
+         "e1",
+         1
+        ]
+       ],
+       "z": [
+        [
+         "z",
+         1
+        ]
+       ]
+      },
+      "focus": [
+       {
+        "scope": null,
+        "rows": [
+         {
+          "areaId": "e1",
+          "score": 5,
+          "importance": 2,
+          "priority": 10,
+          "scoreChange": 0,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "a",
+          "score": 9,
+          "importance": 4,
+          "priority": 4,
+          "scoreChange": 3,
+          "importanceChange": 1,
+          "hot": true,
+          "drag": {
+           "leafId": "a1",
+           "score": 9,
+           "weightedGap": 0.5
+          }
+         },
+         {
+          "areaId": "c",
+          "score": 9,
+          "importance": 2,
+          "priority": 2,
+          "scoreChange": 0,
+          "importanceChange": 1,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "b",
+          "score": null,
+          "importance": 5,
+          "priority": 0,
+          "scoreChange": null,
+          "importanceChange": 1,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "z",
+          "score": 10,
+          "importance": 0,
+          "priority": 0,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": [
+         {
+          "kind": "lowImportanceHighScore",
+          "areaId": "c",
+          "score": 9,
+          "importance": 2
+         },
+         {
+          "kind": "importanceRoseScoreDidNot",
+          "areaId": "c",
+          "fromImportance": 1,
+          "toImportance": 2,
+          "fromScore": 9,
+          "toScore": 9
+         },
+         {
+          "kind": "lowImportanceHighScore",
+          "areaId": "z",
+          "score": 10,
+          "importance": 0
+         }
+        ]
+       },
+       {
+        "scope": "a",
+        "rows": [
+         {
+          "areaId": "a1",
+          "score": 9,
+          "importance": 2,
+          "priority": 2,
+          "scoreChange": 3,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "a2",
+          "score": null,
+          "importance": 2,
+          "priority": 0,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": [
+         {
+          "kind": "lowImportanceHighScore",
+          "areaId": "a1",
+          "score": 9,
+          "importance": 2
+         }
+        ]
+       },
+       {
+        "scope": "b",
+        "rows": [
+         {
+          "areaId": "b1",
+          "score": 4,
+          "importance": 0,
+          "priority": 0,
+          "scoreChange": 0,
+          "importanceChange": -3,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "b2",
+          "score": 8,
+          "importance": 0,
+          "priority": 0,
+          "scoreChange": 0,
+          "importanceChange": -3,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": [
+         {
+          "kind": "lowImportanceHighScore",
+          "areaId": "b2",
+          "score": 8,
+          "importance": 0
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "checkInId": "c3",
+      "previousId": "c2",
+      "overall": null,
+      "scores": {
+       "a": null,
+       "a1": null,
+       "b1": null,
+       "a2": null,
+       "b": null,
+       "b2": null,
+       "c": null,
+       "e1": null,
+       "z": null
+      },
+      "slices": {
+       "a": [
+        [
+         "a1",
+         0.5
+        ],
+        [
+         "a2",
+         0.5
+        ]
+       ],
+       "b": [
+        [
+         "b1",
+         0.5
+        ],
+        [
+         "b2",
+         0.5
+        ]
+       ],
+       "c": [
+        [
+         "c",
+         1
+        ]
+       ],
+       "e1": [
+        [
+         "e1",
+         1
+        ]
+       ],
+       "z": [
+        [
+         "z",
+         1
+        ]
+       ]
+      },
+      "focus": [
+       {
+        "scope": null,
+        "rows": [
+         {
+          "areaId": "b",
+          "score": null,
+          "importance": 4,
+          "priority": 0,
+          "scoreChange": null,
+          "importanceChange": -1,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "a",
+          "score": null,
+          "importance": 3,
+          "priority": 0,
+          "scoreChange": null,
+          "importanceChange": -1,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "e1",
+          "score": null,
+          "importance": 2,
+          "priority": 0,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "c",
+          "score": null,
+          "importance": 1,
+          "priority": 0,
+          "scoreChange": null,
+          "importanceChange": -1,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "z",
+          "score": null,
+          "importance": 0,
+          "priority": 0,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       },
+       {
+        "scope": "a",
+        "rows": [
+         {
+          "areaId": "a1",
+          "score": null,
+          "importance": 2,
+          "priority": 0,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "a2",
+          "score": null,
+          "importance": 2,
+          "priority": 0,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       },
+       {
+        "scope": "b",
+        "rows": [
+         {
+          "areaId": "b1",
+          "score": null,
+          "importance": 3,
+          "priority": 0,
+          "scoreChange": null,
+          "importanceChange": 3,
+          "hot": false,
+          "drag": null
+         },
+         {
+          "areaId": "b2",
+          "score": null,
+          "importance": 3,
+          "priority": 0,
+          "scoreChange": null,
+          "importanceChange": 3,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "deep nesting",
+   "areas": [
+    {
+     "id": "r",
+     "parentId": null,
+     "name": "Root",
+     "sortOrder": 0,
+     "defaultImportance": 5,
+     "archived": false
+    },
+    {
+     "id": "x",
+     "parentId": null,
+     "name": "Other",
+     "sortOrder": 1,
+     "defaultImportance": 1,
+     "archived": false
+    },
+    {
+     "id": "l1",
+     "parentId": "r",
+     "name": "Level 1",
+     "sortOrder": 0,
+     "defaultImportance": 4,
+     "archived": false
+    },
+    {
+     "id": "l1b",
+     "parentId": "r",
+     "name": "Level 1b",
+     "sortOrder": 1,
+     "defaultImportance": 1,
+     "archived": false
+    },
+    {
+     "id": "l2",
+     "parentId": "l1",
+     "name": "Level 2",
+     "sortOrder": 0,
+     "defaultImportance": 3,
+     "archived": false
+    },
+    {
+     "id": "l2b",
+     "parentId": "l1",
+     "name": "Level 2b",
+     "sortOrder": 1,
+     "defaultImportance": 2,
+     "archived": false
+    },
+    {
+     "id": "l3",
+     "parentId": "l2",
+     "name": "Level 3",
+     "sortOrder": 0,
+     "defaultImportance": 5,
+     "archived": false
+    },
+    {
+     "id": "l3b",
+     "parentId": "l2",
+     "name": "Level 3b",
+     "sortOrder": 1,
+     "defaultImportance": 1,
+     "archived": false
+    }
+   ],
+   "checkIns": [
+    {
+     "id": "only",
+     "date": "2026-03-01",
+     "createdAt": "2026-03-01T12:00:00Z",
+     "reflection": "",
+     "items": {
+      "x": {
+       "score": 7,
+       "importance": 1,
+       "note": null
+      },
+      "l1b": {
+       "score": 6,
+       "importance": 1,
+       "note": null
+      },
+      "l2b": {
+       "score": 5,
+       "importance": 2,
+       "note": null
+      },
+      "l3": {
+       "score": 2,
+       "importance": 5,
+       "note": null
+      },
+      "l3b": {
+       "score": 10,
+       "importance": 1,
+       "note": null
+      }
+     }
+    }
+   ],
+   "expect": {
+    "checkInOrder": [
+     "only"
+    ],
+    "perCheckIn": [
+     {
+      "checkInId": "only",
+      "previousId": null,
+      "overall": 4.833333,
+      "scores": {
+       "l1": 4,
+       "l2": 3.333333,
+       "l3": 2,
+       "r": 4.4,
+       "l1b": 6,
+       "l2b": 5,
+       "l3b": 10,
+       "x": 7
+      },
+      "slices": {
+       "r": [
+        [
+         "l3",
+         0.4
+        ],
+        [
+         "l3b",
+         0.08
+        ],
+        [
+         "l2b",
+         0.32
+        ],
+        [
+         "l1b",
+         0.2
+        ]
+       ],
+       "x": [
+        [
+         "x",
+         1
+        ]
+       ]
+      },
+      "focus": [
+       {
+        "scope": null,
+        "rows": [
+         {
+          "areaId": "r",
+          "score": 4.4,
+          "importance": 5,
+          "priority": 28,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": {
+           "leafId": "l3",
+           "score": 2,
+           "weightedGap": 3.2
+          }
+         },
+         {
+          "areaId": "x",
+          "score": 7,
+          "importance": 1,
+          "priority": 3,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       },
+       {
+        "scope": "l1",
+        "rows": [
+         {
+          "areaId": "l2",
+          "score": 3.333333,
+          "importance": 3,
+          "priority": 20,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": {
+           "leafId": "l3",
+           "score": 2,
+           "weightedGap": 6.666667
+          }
+         },
+         {
+          "areaId": "l2b",
+          "score": 5,
+          "importance": 2,
+          "priority": 10,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       },
+       {
+        "scope": "l2",
+        "rows": [
+         {
+          "areaId": "l3",
+          "score": 2,
+          "importance": 5,
+          "priority": 40,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": null
+         },
+         {
+          "areaId": "l3b",
+          "score": 10,
+          "importance": 1,
+          "priority": 0,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": [
+         {
+          "kind": "lowImportanceHighScore",
+          "areaId": "l3b",
+          "score": 10,
+          "importance": 1
+         }
+        ]
+       },
+       {
+        "scope": "r",
+        "rows": [
+         {
+          "areaId": "l1",
+          "score": 4,
+          "importance": 4,
+          "priority": 24,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": true,
+          "drag": {
+           "leafId": "l3",
+           "score": 2,
+           "weightedGap": 4
+          }
+         },
+         {
+          "areaId": "l1b",
+          "score": 6,
+          "importance": 1,
+          "priority": 4,
+          "scoreChange": null,
+          "importanceChange": 0,
+          "hot": false,
+          "drag": null
+         }
+        ],
+        "insights": []
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}
