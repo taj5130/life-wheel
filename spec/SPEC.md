@@ -119,10 +119,12 @@ Bottom tab bar with four tabs (web: a top bar with the same four, becoming a bot
 - **Where to focus** (for the current level): headline "Next: **Partner & love** (mostly sleep ›
   consistent bedtime), then Health & body." Then ranked rows: name (tappable with "›" if it has
   sub-areas), "score ±change · importance N ↑/↓", a bar (width = priority / max priority, coral if
-  hot, blue otherwise), "Importance 5 × (10 − 4) = 30", and for parents the child scores with the
-  drag branch highlighted plus "Deepest drag: Sleep › Consistent bedtime 4" when deeper than one level.
+  hot, blue otherwise). Only the **top 3** rows show by default, with "Show all N areas" /
+  "Show top 3 only" below. Tapping a row expands it to show "Importance 5 × (10 − 4) = 30" and, for
+  parents, the child scores with the drag branch highlighted plus "Deepest drag: Sleep › Consistent
+  bedtime 4" when deeper than one level. Tapping the name still drills in.
   Rows at importance 0 are faded with "Importance 0: not counted right now".
-- **Worth noticing** card with the insights, if any:
+- **Worth noticing**, collapsed to one row "N things worth noticing ›" that expands in place, if any:
   - "**Fun & play** scores 9 at importance 1. Is it taking time from something that matters more?"
   - "**Partner & love** rose in importance (4 → 5) but its score hasn't followed (5 → 4)."
 - Viewing an older check-in (from History) shows a banner "Viewing Oct 28, 2026 · Back to latest".
@@ -130,17 +132,27 @@ Bottom tab bar with four tabs (web: a top bar with the same four, becoming a bot
   from scratch" (goes to Areas). Areas but no check-ins → wheel outline and "Do your first check-in".
 
 ### Check-in
-- Title "New check-in" or "Edit check-in", date picker (default today).
-- A small sticky summary at the top: overall score of the draft and its change.
-- The area tree, one card per top-level area. Each area row: name; for bottom-level areas a 0–10
-  slider with the value shown; for parents the computed score (updates live); then a 0–5 importance
-  segmented control labelled "Importance". Sub-areas are indented with a thin left rule.
-  Branches collapse/expand (chevron); all start expanded. A top-level card ends with an optional note.
+A stepper: **one top-level area per step**, then a **Review** step. Every step fits on one phone screen.
+- Header: "New check-in" / "Edit check-in" (· "Unsaved" when edited), the area name (large), its live
+  calculated score, a thin progress bar, and a "2 of 8 ⌄" button that opens a jump list of all
+  top-level areas with their current scores plus "Review and save".
+- Body: the area's subtree. Bottom-level areas are compact rows: name, an "Importance N" chip, the
+  score number, and a 0–10 slider below. Parents inside the subtree are group headers (collapse
+  chevron, chip, live score) with children indented ~12px per level and a thin left rule.
+  The top-level area's own importance chip sits under the header.
+- **Importance chip:** tapping it reveals the 0–5 segmented control for that row only; picking a value
+  closes it. A row at importance 0 is dimmed.
+- **Note:** "+ Add note" reveals the note field for the top-level area; shown open if a note exists.
+- Back / Next bar pinned above the tab bar. Next on the last area goes to Review.
+- **Review:** date picker (default today), overall score of the draft vs the previous check-in, the
+  areas whose score or importance changed with deltas (tap one to jump to its step), the reflection
+  ("What changed since last time? What one thing will you do before the next check-in?"),
+  "Save check-in" (primary) and "Discard changes" when edited.
 - Values start from the latest check-in (scores and importance), or 5 and the area's default
   importance when there is none. A bottom-level area with no stored score uses `inherited`.
-- Reflection text area: "What changed since last time? What one thing will you do before the next check-in?"
-- "Save check-in" (primary). "Discard changes" when edited. Saving switches to the Wheel tab
-  showing the new check-in and a toast "Check-in saved".
+  The draft survives changing steps and tabs.
+- Saving switches to the Wheel tab showing the new check-in and a toast "Check-in saved".
+- Wide screens: a centered ~560px column; the live wheel may sit beside it.
 
 ### History
 - Segmented control: **Check-ins** | **Trends**.
@@ -152,12 +164,13 @@ Bottom tab bar with four tabs (web: a top bar with the same four, becoming a bot
   (so 5 reaches the top). x = date. Card header: name, latest "6 · importance 4".
 
 ### Areas
-- The tree with indentation. Each row: name (tap to rename inline), "Add sub-area", move up / move
-  down (within siblings), "Remove" (confirm when it has sub-areas: "Remove Health & body and its 5
-  sub-areas? Past check-ins keep their history."), toast with Undo.
+- One line of hint: "Tap a name to rename. Use ⋯ to add sub-areas, move or remove."
+- A compact tree, one ~48px row per area: disclosure chevron when it has sub-areas (collapsed by
+  default), name (tap to rename inline), "N sub-areas", and a "⋯" button opening a menu: **Add
+  sub-area**, **Move up**, **Move down** (within siblings; disabled when not possible), **Remove**
+  (confirm when it has sub-areas: "Remove Health & body and its 5 sub-areas? Past check-ins keep their
+  history."; toast with Undo). Adding a sub-area expands its parent and focuses the new name.
 - "Add area" at the bottom. New areas get the name field focused.
-- Hint: "Importance is rated at each check-in. Add sub-areas, as deep as you like, to rate an area in
-  more detail; its score becomes their importance-weighted average."
 
 ### Data
 - Where data lives, in one sentence for the platform ("Stored on this iPhone and synced with iCloud." /
