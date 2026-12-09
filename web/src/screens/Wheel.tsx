@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Crumbs } from '../components/Crumbs';
-import { IconData } from '../components/Icons';
+import { IconChevron, IconData } from '../components/Icons';
 import { Wheel } from '../components/Wheel';
 import { daysBetween, fmtChange, fmtDate, fmtOverall, fmtScore, r1, today } from '../lib/format';
 import { focus, importance, insights, liveKids, overall, score, type FocusRow, type Tree } from '../lib/scoring';
@@ -103,16 +104,16 @@ export function WheelScreen() {
             label={wheelLabel(tree, c, rootId)}
           />
           {zero.length > 0 && <p className="legend">Left off the wheel at importance 0: {zero.map(a => a.name).join(', ')}.</p>}
-          <p className="legend">
+          <p className="legend legend-1">
             <span>
               <i className="lg-w" />
-              Width = importance, fill = score (rim = 10)
+              Width = importance, fill = score
             </span>
             <span>
               <i className="lg-g" />
-              Previous check-in
+              Previous
             </span>
-            <span>Tap a sliced wedge to open it</span>
+            <span className="wide-only">Click a sliced wedge to open it</span>
           </p>
         </section>
         <section className="focus" aria-labelledby="focus-h">
@@ -127,7 +128,7 @@ export function WheelScreen() {
               </div>
             </div>
           ) : (
-            <FocusList tree={tree} c={c} prev={prev} rows={rows} scopeId={rootId} scopeName={scopeArea?.name ?? null} onDrill={setRootId} />
+            <FocusList key={rootId ?? ''} tree={tree} c={c} prev={prev} rows={rows} scopeId={rootId} scopeName={scopeArea?.name ?? null} onDrill={setRootId} />
           )}
         </section>
       </div>
@@ -139,6 +140,8 @@ function wheelLabel(tree: Tree, c: CheckIn | null, rootId: string | null) {
   const S = rootId ? tree.kidsOf(rootId) : tree.tops;
   return 'Life wheel: ' + S.map(a => `${a.name} ${fmtScore(score(tree, c, a))}, importance ${importance(c, a)}`).join('; ');
 }
+
+const TOP = 3;
 
 function FocusList({
   tree,
@@ -166,6 +169,17 @@ function FocusList({
     return a && leaf ? pathBelow(tree, a, leaf) : [];
   };
   const notes = insights(tree, c, prev, scopeId);
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const [all, setAll] = useState(false);
+  const [insOpen, setInsOpen] = useState(false);
+  const shown = all ? rows : rows.slice(0, TOP);
+  const toggle = (id: string) =>
+    setOpen(s => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
 
   return (
     <>
@@ -182,13 +196,15 @@ function FocusList({
         )}
       </p>
       <ol className="flist">
-        {rows.map(r => {
+        {shown.map(r => {
           const a = tree.byId.get(r.areaId)!;
           const hasKids = tree.kidsOf(a.id).length > 0;
           const K = liveKids(tree, c, a);
           const dp = dragPath(r);
           const branch = dp[0];
           const chg = fmtChange(r.scoreChange);
+          const isOpen = open.has(r.areaId);
+          const did = `fd-${r.areaId}`;
           return (
             <li key={r.areaId} className={`${r.hot ? 'hot' : ''}${r.importance === 0 ? ' off' : ''}`}>
               <div className="fn">
@@ -199,52 +215,78 @@ function FocusList({
                 ) : (
                   <b>{a.name}</b>
                 )}
-                <span className="fs">
-                  {fmtScore(r.score)}
-                  {chg && <span className={chg.startsWith('+') ? 'up' : 'dn'}> {chg}</span>} · importance {r.importance}
-                  {r.importanceChange > 0 ? ' ↑' : r.importanceChange < 0 ? ' ↓' : ''}
-                </span>
+                <button
+                  type="button"
+                  className="fs ftog"
+                  aria-expanded={isOpen}
+                  aria-controls={did}
+                  aria-label={`${a.name}: score ${fmtScore(r.score)}${chg ? ` (${chg})` : ''}, importance ${r.importance}. Details`}
+                  onClick={() => toggle(r.areaId)}
+                >
+                  <span>
+                    {fmtScore(r.score)}
+                    {chg && <span className={chg.startsWith('+') ? 'up' : 'dn'}> {chg}</span>} · importance {r.importance}
+                    {r.importanceChange > 0 ? ' ↑' : r.importanceChange < 0 ? ' ↓' : ''}
+                  </span>
+                  <IconChevron open={isOpen} />
+                </button>
               </div>
               <div className="bar" aria-hidden="true">
                 <i style={{ width: `${((r.priority / mx) * 100).toFixed(1)}%` }} />
               </div>
-              <div className="fx">
-                {r.importance === 0
-                  ? 'Importance 0: not counted right now'
-                  : `Importance ${r.importance} × (10 − ${fmtScore(r.score)}) = ${fmtScore(r.priority)}`}
-              </div>
-              {K.length > 0 && (
-                <div className="kx">
-                  {K.map((k, i) => (
-                    <span key={k.id}>
-                      {i > 0 && ' · '}
-                      {k.name === branch ? (
-                        <b>
-                          {k.name} {fmtScore(score(tree, c, k))}
-                        </b>
-                      ) : (
-                        `${k.name} ${fmtScore(score(tree, c, k))}`
-                      )}
-                    </span>
-                  ))}
-                  {r.drag && dp.length > 1 && (
-                    <div>
-                      Deepest drag:{' '}
-                      <b>
-                        {dp.join(' › ')} {fmtScore(r.drag.score)}
-                      </b>
+              <div id={did} hidden={!isOpen}>
+                {isOpen && (
+                  <>
+                    <div className="fx">
+                      {r.importance === 0
+                        ? 'Importance 0: not counted right now'
+                        : `Importance ${r.importance} × (10 − ${fmtScore(r.score)}) = ${fmtScore(r.priority)}`}
                     </div>
-                  )}
-                </div>
-              )}
+                    {K.length > 0 && (
+                      <div className="kx">
+                        {K.map((k, i) => (
+                          <span key={k.id}>
+                            {i > 0 && ' · '}
+                            {k.name === branch ? (
+                              <b>
+                                {k.name} {fmtScore(score(tree, c, k))}
+                              </b>
+                            ) : (
+                              `${k.name} ${fmtScore(score(tree, c, k))}`
+                            )}
+                          </span>
+                        ))}
+                        {r.drag && dp.length > 1 && (
+                          <div>
+                            Deepest drag:{' '}
+                            <b>
+                              {dp.join(' › ')} {fmtScore(r.drag.score)}
+                            </b>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
             </li>
           );
         })}
       </ol>
+      {rows.length > TOP && (
+        <button type="button" className="link more" aria-expanded={all} onClick={() => setAll(v => !v)}>
+          {all ? 'Show top 3 only' : `Show all ${rows.length} areas`}
+        </button>
+      )}
       {notes.length > 0 && (
         <div className="ins">
-          <h3>Worth noticing</h3>
-          <ul>
+          <button type="button" className="ins-tog" aria-expanded={insOpen} aria-controls="ins-list" onClick={() => setInsOpen(v => !v)}>
+            <span>
+              {notes.length} {notes.length === 1 ? 'thing' : 'things'} worth noticing
+            </span>
+            <IconChevron open={insOpen} />
+          </button>
+          <ul id="ins-list" hidden={!insOpen}>
             {notes.map((x, i) => (
               <li key={i}>
                 {x.kind === 'lowImportanceHighScore' ? (

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { Confirm } from '../components/Confirm';
-import { IconDown, IconUp } from '../components/Icons';
+import { IconChevron } from '../components/Icons';
+import { useDismiss } from '../components/useDismiss';
 import { plural } from '../lib/format';
 import type { Area } from '../lib/types';
 import { descendants, useApp } from '../state/app';
@@ -13,6 +14,17 @@ export function AreasScreen() {
   const [editing, setEditing] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ a: Area; n: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [menu, setMenu] = useState<string | null>(null);
+  const expand = (id: string, on?: boolean) =>
+    setExpanded(s => {
+      const n = new Set(s);
+      if (on ?? !n.has(id)) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+  const focusMore = (id: string) =>
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-more="${id}"]`)?.focus());
 
   async function run<T>(fn: () => Promise<T>, fail: string): Promise<T | undefined> {
     setBusy(true);
@@ -31,6 +43,7 @@ export function AreasScreen() {
   async function add(parentId: string | null, name: string) {
     const sibs = parentId ? tree.kidsOf(parentId) : tree.tops;
     const sortOrder = Math.max(-1, ...sibs.map(s => s.sortOrder)) + 1;
+    if (parentId) expand(parentId, true);
     const created = await run(() => app.mutate(s => s.addArea({ name, parentId, sortOrder })), 'Could not add the area. Try again.');
     if (created) setEditing(created.id);
   }
@@ -54,11 +67,8 @@ export function AreasScreen() {
       updates = order.map((x, k) => ({ id: x.id, sortOrder: k })).filter((u, k) => order[k].sortOrder !== u.sortOrder);
     }
     await run(() => app.mutate(s => s.setSortOrders(updates)), 'Could not move the area. Try again.');
-    // Keep keyboard focus on the moved area's button.
-    requestAnimationFrame(() => {
-      const btn = document.querySelector<HTMLButtonElement>(`[data-move="${a.id}:${dir}"]`);
-      (btn && !btn.disabled ? btn : document.querySelector<HTMLButtonElement>(`[data-move="${a.id}:${-dir}"]`))?.focus();
-    });
+    // Keep keyboard focus on the moved area's menu button.
+    focusMore(a.id);
   }
 
   async function remove(a: Area) {
@@ -87,9 +97,25 @@ export function AreasScreen() {
     const kids = tree.kidsOf(a.id);
     const sibs = siblings(a);
     const i = sibs.indexOf(a);
+    const open = kids.length > 0 && expanded.has(a.id);
+    const kid = `ak-${a.id}`;
     return (
       <li key={a.id} className={depth ? 'ar-item kid' : 'ar-item'}>
         <div className="ar">
+          {kids.length > 0 ? (
+            <button
+              type="button"
+              className="ar-chev"
+              aria-expanded={open}
+              aria-controls={kid}
+              aria-label={`${a.name}: ${open ? 'hide' : 'show'} sub-areas`}
+              onClick={() => expand(a.id)}
+            >
+              <IconChevron open={open} />
+            </button>
+          ) : (
+            <span className="ar-chev" aria-hidden="true" />
+          )}
           <div className="ar-name">
             {editing === a.id ? (
               <RenameField area={a} onDone={v => rename(a, v)} onCancel={() => setEditing(null)} />
@@ -98,48 +124,34 @@ export function AreasScreen() {
                 <span>{a.name}</span>
               </button>
             )}
-            {kids.length > 0 && <span className="meta">{plural(kids.length, 'sub-area')}</span>}
+            {kids.length > 0 && editing !== a.id && <span className="meta">{plural(kids.length, 'sub-area')}</span>}
           </div>
-          <div className="ar-acts">
-            <button type="button" className="sm" onClick={() => add(a.id, 'New sub-area')} disabled={busy}>
-              Add sub-area
-            </button>
-            <button
-              type="button"
-              className="sm icon"
-              data-move={`${a.id}:-1`}
-              onClick={() => move(a, -1)}
-              disabled={busy || i === 0}
-              aria-label={`Move ${a.name} up`}
-            >
-              <IconUp />
-            </button>
-            <button
-              type="button"
-              className="sm icon"
-              data-move={`${a.id}:1`}
-              onClick={() => move(a, 1)}
-              disabled={busy || i === sibs.length - 1}
-              aria-label={`Move ${a.name} down`}
-            >
-              <IconDown />
-            </button>
-            <button
-              type="button"
-              className="sm danger-ghost"
-              onClick={() => {
-                const n = descendants(tree, a).length;
-                if (n) setConfirm({ a, n });
-                else void remove(a);
-              }}
-              disabled={busy}
-              aria-label={`Remove ${a.name}`}
-            >
-              Remove
-            </button>
-          </div>
+          <AreaMenu
+            area={a}
+            open={menu === a.id}
+            setOpen={v => setMenu(v ? a.id : null)}
+            items={[
+              { label: 'Add sub-area', disabled: busy, run: () => add(a.id, 'New sub-area') },
+              { label: 'Move up', disabled: busy || i === 0, run: () => move(a, -1) },
+              { label: 'Move down', disabled: busy || i === sibs.length - 1, run: () => move(a, 1) },
+              {
+                label: 'Remove',
+                danger: true,
+                disabled: busy,
+                run: () => {
+                  const n = descendants(tree, a).length;
+                  if (n) setConfirm({ a, n });
+                  else void remove(a);
+                },
+              },
+            ]}
+          />
         </div>
-        {kids.length > 0 && <ul className="ar-kids">{kids.map(k => row(k, depth + 1))}</ul>}
+        {open && (
+          <ul className="ar-kids" id={kid}>
+            {kids.map(k => row(k, depth + 1))}
+          </ul>
+        )}
       </li>
     );
   };
@@ -149,10 +161,7 @@ export function AreasScreen() {
       <div className="screen-head">
         <h1 className="title">Areas</h1>
       </div>
-      <p className="hint">
-        Importance is rated at each check-in. Add sub-areas, as deep as you like, to rate an area in more detail; its score
-        becomes their importance-weighted average. Tap a name to rename it.
-      </p>
+      <p className="hint ar-hint">Tap a name to rename. Use ⋯ to add sub-areas, move or remove.</p>
       {tree.tops.length ? <ul className="ar-tree">{tree.tops.map(a => row(a, 0))}</ul> : <p className="empty">No areas yet. Add one to begin.</p>}
       <div className="acts">
         <button type="button" className="pri" onClick={() => add(null, 'New area')} disabled={busy}>
@@ -170,12 +179,98 @@ export function AreasScreen() {
           confirmLabel="Remove"
           danger
           onConfirm={() => remove(confirm.a)}
-          onCancel={() => setConfirm(null)}
+          onCancel={() => {
+            focusMore(confirm.a.id);
+            setConfirm(null);
+          }}
         >
           <p>
             Remove {confirm.a.name} and its {plural(confirm.n, 'sub-area')}? Past check-ins keep their history.
           </p>
         </Confirm>
+      )}
+    </div>
+  );
+}
+
+interface MenuItem {
+  label: string;
+  disabled?: boolean;
+  danger?: boolean;
+  run: () => void;
+}
+
+/** "⋯" button with a small action menu (arrow keys move, Escape closes). */
+function AreaMenu({ area, open, setOpen, items }: { area: Area; open: boolean; setOpen: (v: boolean) => void; items: MenuItem[] }) {
+  const btn = useRef<HTMLButtonElement>(null);
+  const ref = useRef<HTMLUListElement>(null);
+  const [up, setUp] = useState(false);
+  const close = useCallback(() => setOpen(false), [setOpen]);
+  useDismiss(open, ref, close, btn);
+  const enabled = () => Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
+  useEffect(() => {
+    if (open) enabled()[0]?.focus();
+  }, [open]);
+  const id = `am-${area.id}`;
+  return (
+    <div className="ar-more-wrap">
+      <button
+        ref={btn}
+        type="button"
+        className="ar-more"
+        data-more={area.id}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-label={`Actions for ${area.name}`}
+        onClick={() => {
+          const r = btn.current?.getBoundingClientRect();
+          const tabbar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tabbar-h')) || 0;
+          setUp(!!r && window.innerHeight - tabbar - r.bottom < 210);
+          setOpen(!open);
+        }}
+      >
+        <span aria-hidden="true">⋯</span>
+      </button>
+      {open && (
+        <ul
+          className={`pop ar-menu${up ? ' up' : ''}`}
+          id={id}
+          ref={ref}
+          role="menu"
+          aria-label={`Actions for ${area.name}`}
+          onKeyDown={e => {
+            const list = enabled();
+            const k = list.indexOf(document.activeElement as HTMLButtonElement);
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              const d = e.key === 'ArrowDown' ? 1 : -1;
+              list[(k + d + list.length) % list.length]?.focus();
+            } else if (e.key === 'Home' || e.key === 'End') {
+              e.preventDefault();
+              list[e.key === 'Home' ? 0 : list.length - 1]?.focus();
+            } else if (e.key === 'Tab') {
+              close();
+            }
+          }}
+        >
+          {items.map(it => (
+            <li key={it.label} role="none">
+              <button
+                type="button"
+                role="menuitem"
+                className={it.danger ? 'danger-ghost' : undefined}
+                disabled={it.disabled}
+                onClick={() => {
+                  close();
+                  it.run();
+                }}
+              >
+                {it.label}
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
