@@ -222,4 +222,39 @@ class AppViewModelTest {
         assertEquals(listOf("Sleep", "Movement", "Food"), t.kidsOf(t.tops[0].id).map { it.name })
         assertEquals(5, t.tops[0].defaultImportance)
     }
+
+    @Test
+    fun stepperKeepsItsPlaceAndResetsAfterSaveOrDiscard() {
+        val (vm, _) = vm()
+        val review = vm.reviewStep()
+        assertEquals(8, review)
+        assertEquals(0, vm.draft.value.step)
+
+        vm.goToStep(2)
+        assertTrue("moving between steps is not an edit", !vm.draft.value.dirty)
+        vm.setScore("money", 9)
+        vm.goToStep(99)
+        assertEquals("clamped to Review", review, vm.draft.value.step)
+        vm.goToStep(-1)
+        assertEquals(0, vm.draft.value.step)
+        vm.goToStep(3)
+        assertEquals("edits survive step changes", 9.0, vm.draftCheckIn().items["money"]!!.score!!, 0.0)
+        assertEquals(3, vm.draft.value.step)
+        assertTrue(vm.draft.value.dirty)
+
+        vm.discardDraft()
+        assertEquals(0, vm.draft.value.step)
+        assertTrue(!vm.draft.value.dirty)
+
+        vm.goToStep(review)
+        vm.setReflection("Fine.")
+        vm.saveDraft()
+        idle()
+        assertEquals("a saved draft starts again at the first area", 0, vm.draft.value.step)
+
+        vm.goToStep(4)
+        vm.editCheckIn("demo-2")
+        idle()
+        assertEquals("editing starts at the first area", 0, vm.draft.value.step)
+    }
 }

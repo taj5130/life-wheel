@@ -56,6 +56,8 @@ data class Draft(
     val reflection: String? = null,
     val dirty: Boolean = false,
     val collapsed: Set<String> = emptySet(),
+    /** Check-in stepper position: index into the top-level areas; `tops.size` is the Review step. */
+    val step: Int = 0,
 )
 
 data class UiMessage(val text: String, val undo: (() -> Unit)? = null)
@@ -273,6 +275,15 @@ class AppViewModel(
     fun setReflection(v: String) = edit { it.copy(reflection = v.take(5000)) }
     fun setDate(v: LocalDate) = edit { it.copy(date = v) }
     fun toggleCollapsed(id: String) = _draft.update { it.copy(collapsed = if (id in it.collapsed) it.collapsed - id else it.collapsed + id) }
+
+    /** Index of the Review step (one step per top-level area before it). */
+    fun reviewStep(d: DataState = _data.value): Int = d.tree.tops.size
+
+    /** Moves the stepper; not an edit, so it doesn't mark the draft unsaved. */
+    fun goToStep(i: Int) {
+        val last = reviewStep()
+        _draft.update { it.copy(step = i.coerceIn(0, last)) }
+    }
 
     fun discardDraft() {
         _draft.value = Draft(date = today())

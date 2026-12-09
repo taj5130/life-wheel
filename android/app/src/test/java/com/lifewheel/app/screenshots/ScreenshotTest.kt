@@ -4,13 +4,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performScrollToIndex
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -59,9 +60,12 @@ class ScreenshotTest(private val dark: Boolean) {
     private fun vm(snapshot: Snapshot = DemoData.snapshot()) =
         AppViewModel(DemoRepository(snapshot), today = { today }, initial = snapshot, io = Dispatchers.Unconfined)
 
-    /** [screen] = true captures every window (dialogs included), not just the compose root. */
+    /**
+     * [screen] = true captures every window (dialogs included), not just the compose root, with a
+     * hand-stepped clock. [popup] = true also captures every window (menus), with the normal clock.
+     */
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun shot(name: String, after: () -> Unit = {}, screen: Boolean = false, content: @Composable () -> Unit) {
+    private fun shot(name: String, after: () -> Unit = {}, screen: Boolean = false, popup: Boolean = false, content: @Composable () -> Unit) {
         if (dark) RuntimeEnvironment.setQualifiers("+night")
         // Dialogs with a text field never idle on Robolectric while the clock runs; step it by hand.
         if (screen) compose.mainClock.autoAdvance = false
@@ -75,22 +79,45 @@ class ScreenshotTest(private val dark: Boolean) {
         after()
         compose.waitForIdle()
         val file = "build/outputs/roborazzi/${name}_${if (dark) "dark" else "light"}.png"
-        if (screen) captureScreenRoboImage(file) else compose.onRoot().captureRoboImage(file)
+        if (screen || popup) captureScreenRoboImage(file) else compose.onRoot().captureRoboImage(file)
     }
 
-    @Test fun wheel() = shot("02_wheel") { MainScaffold(vm(), animate = false) }
+    private fun clickDesc(text: String) {
+        compose.onNode(hasContentDescription(text, substring = true)).performClick()
+        compose.waitForIdle()
+    }
 
-    @Test fun wheelFocus() = shot("03_wheel_focus", after = {
-        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(5)
+    @Test fun wheel() = shot("02_wheel_top3") { MainScaffold(vm(), animate = false) }
+
+    @Test fun wheelExpanded() = shot("03_wheel_row_expanded", after = {
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Where to focus"))
+        clickDesc("Health & body: score")
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Show all 8 areas"))
     }) { MainScaffold(vm(), animate = false) }
 
-    @Test fun wheelDrilled() {
+    @Test fun checkIn() = shot("05_check_in_step1") { MainScaffold(vm(), initialRoute = Routes.CHECKIN) }
+
+    @Test fun checkInImportance() = shot("05b_check_in_importance_open", after = {
+        clickDesc("Importance of Sleep quality")
+    }) { MainScaffold(vm(), initialRoute = Routes.CHECKIN) }
+
+    @Test fun checkInJumpList() {
         val m = vm()
-        m.setRoot("sleep")
-        shot("04_wheel_drilled_sleep") { MainScaffold(m, animate = false) }
+        m.setNote("health", "Bed by 11 most nights")
+        shot("05c_check_in_jump_list", popup = true, after = { clickDesc("Jump to another step") }) {
+            MainScaffold(m, initialRoute = Routes.CHECKIN)
+        }
     }
 
-    @Test fun checkIn() = shot("05_check_in") { MainScaffold(vm(), initialRoute = Routes.CHECKIN) }
+    @Test fun checkInReview() {
+        val m = vm()
+        m.setScore("move", 5)
+        m.setImportance("quality", 2)
+        m.setScore("fun", 7)
+        m.setReflection("Good week overall.")
+        m.goToStep(m.reviewStep())
+        shot("05d_check_in_review") { MainScaffold(m, initialRoute = Routes.CHECKIN) }
+    }
 
     @Test fun history() = shot("06_history") { MainScaffold(vm(), initialRoute = Routes.HISTORY) }
 
@@ -101,6 +128,10 @@ class ScreenshotTest(private val dark: Boolean) {
     @Test fun trends() = shot("08_trends") { MainScaffold(vm(), initialRoute = Routes.HISTORY, historyTab = 1) }
 
     @Test fun areas() = shot("09_areas") { MainScaffold(vm(), initialRoute = Routes.AREAS) }
+
+    @Test fun areasMenu() = shot("09b_areas_menu_open", popup = true, after = {
+        clickDesc("Actions for Health & body")
+    }) { MainScaffold(vm(), initialRoute = Routes.AREAS) }
 
     @Test fun data() = shot("10_data") { MainScaffold(vm(), initialRoute = Routes.DATA) }
 

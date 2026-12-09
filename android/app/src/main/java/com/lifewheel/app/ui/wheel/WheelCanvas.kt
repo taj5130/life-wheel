@@ -147,7 +147,8 @@ fun LifeWheel(
         val narrow = maxWidth.value < 520f
         val lab = if (!narrow) 128f else if (model.wedges.size <= 4) 100f else 56f
         val r = max(70f, maxWidth.value / 2 - lab)
-        val height = min(side, 2 * r + 60f).dp
+        // 38dp above and below the rim: room for a two-line label at 12 and 6 o'clock.
+        val height = min(side, 2 * r + 76f).dp
         Canvas(
             Modifier
                 .fillMaxWidth()
@@ -185,6 +186,44 @@ fun LifeWheel(
     }
 }
 
+/** One line of a wedge label; [score] = the bold score follows the text on this line. */
+internal data class LabelLine(val text: String, val score: Boolean)
+
+/**
+ * Fits "name score" into [room] px like the web wheel: one line if it fits, else the name wraps over
+ * two lines (by words, truncating with "…" only what still doesn't fit), with the score after the
+ * last line, or on a line of its own. [width] measures a line (text plus score when asked).
+ */
+internal fun labelLines(name: String, room: Float, width: (String, Boolean) -> Float): List<LabelLine> {
+    if (width(name, true) <= room) return listOf(LabelLine(name, true))
+    val words = name.trim().split(Regex("\\s+"))
+    val lines = mutableListOf<String>()
+    var cur = ""
+    for (w in words) {
+        val next = if (cur.isEmpty()) w else "$cur $w"
+        if (cur.isEmpty() || width(next, false) <= room) cur = next else {
+            lines += cur
+            cur = w
+        }
+    }
+    if (cur.isNotEmpty()) lines += cur
+    fun fit(s: String): String {
+        if (width(s, false) <= room) return s
+        var t = s
+        while (t.length > 1 && width(t.trimEnd() + "…", false) > room) t = t.dropLast(1)
+        return t.trimEnd() + "…"
+    }
+    val out = lines.take(2).toMutableList()
+    if (lines.size > 2) out[1] = lines.drop(1).joinToString(" ")
+    val fitted = out.map(::fit)
+    val last = fitted.last()
+    return if (width(last, true) <= room) {
+        fitted.dropLast(1).map { LabelLine(it, false) } + LabelLine(last, true)
+    } else {
+        fitted.map { LabelLine(it, false) } + LabelLine("", true)
+    }
+}
+
 private class Geometry(val cx: Float, val cy: Float, val R: Float, val r0: Float, val labelRoom: Float, val narrow: Boolean)
 
 private fun geometry(w: Float, h: Float, density: Float, wedges: Int): Geometry {
@@ -216,7 +255,7 @@ private fun DrawScope.drawWheel(model: WheelModel, c: LwColors, measurer: TextMe
         drawCircle(c.line, radius = rad(i * 2.0), center = Offset(cx, cy), style = Stroke(1.dp.toPx()))
     }
 
-    val labelStyle = TextStyle(fontSize = 14.sp, color = c.ink)
+    val labelStyle = TextStyle(fontSize = if (g.narrow) 13.sp else 14.sp, color = c.ink)
     val tw = model.wedges.sumOf { it.importance }.toDouble().takeIf { it > 0 } ?: 1.0
     var a = -PI / 2
     val petalAlpha = ((grow - 0.3f) / 0.7f).coerceIn(0f, 1f)
@@ -257,7 +296,8 @@ private fun DrawScope.drawWheel(model: WheelModel, c: LwColors, measurer: TextMe
             )
         }
 
-        // Label outside at the mid-angle, R + 10 away: name (truncated) and score in bold.
+        // Label outside at the mid-angle, R + 10 away: name and score in bold; the name wraps onto
+        // a second line when it doesn't fit beside the wheel (truncated with "…" only past that).
         val cs = cos(m).toFloat()
         val sn = sin(m).toFloat()
         val anchor = if (abs(cs) < 0.25f) TextAlign.Center else if (cs > 0) TextAlign.Start else TextAlign.End
@@ -265,40 +305,39 @@ private fun DrawScope.drawWheel(model: WheelModel, c: LwColors, measurer: TextMe
         val ly = cy + (bigR + 10.dp.toPx()) * sn
         val sv = Fmt.area(w.score)
         val room = when (anchor) {
-            TextAlign.Center -> size.width - 8.dp.toPx()
-            TextAlign.Start -> size.width - lx - 6.dp.toPx()
-            else -> lx - 6.dp.toPx()
+            TextAlign.Center -> min(size.width - 8.dp.toPx(), 2 * min(lx, size.width - lx) - 8.dp.toPx())
+            TextAlign.Start -> size.width - lx - 4.dp.toPx()
+            else -> lx - 4.dp.toPx()
         }
-        fun label(name: String, halo: Boolean): AnnotatedString = buildAnnotatedString {
-            withStyle(SpanStyle(color = if (halo) c.bg else c.ink)) { append(name) }
-            append(" ")
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = if (halo) c.bg else if (w.hot) c.acc else c.ink)) { append(sv) }
-        }
-        var name = w.area.name
-        var layout = measurer.measure(label(name, false), labelStyle, softWrap = false, maxLines = 1)
-        if (layout.size.width > room) {
-            val full = w.area.name
-            for (n in full.length - 1 downTo 2) {
-                name = full.take(n).trimEnd() + "…"
-                layout = measurer.measure(label(name, false), labelStyle, softWrap = false)
-                if (layout.size.width <= room) break
+        fun line(text: String, score: Boolean, halo: Boolean): AnnotatedString = buildAnnotatedString {
+            withStyle(SpanStyle(color = if (halo) c.bg else c.ink)) { append(text) }
+            if (score) {
+                if (text.isNotEmpty()) append(" ")
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = if (halo) c.bg else if (w.hot) c.acc else c.ink)) { append(sv) }
             }
         }
-        val tw2 = layout.size.width.toFloat()
-        val th = layout.size.height.toFloat()
-        val left = when (anchor) {
-            TextAlign.Center -> lx - tw2 / 2
-            TextAlign.Start -> lx
-            else -> lx - tw2
-        }.coerceIn(2f, max(2f, size.width - tw2 - 2f))
+        val lines = labelLines(w.area.name, room) { text, score -> measurer.measure(line(text, score, false), labelStyle, softWrap = false).size.width.toFloat() }
+        val lineH = labelStyle.fontSize.toPx() + 3.dp.toPx()
+        val blockH = lines.size * lineH
         val top = when {
             sn > 0.6f -> ly
-            sn < -0.6f -> ly - th
-            else -> ly - th / 2
+            sn < -0.6f -> ly - blockH
+            else -> ly - blockH / 2
         }
-        val halo = measurer.measure(label(name, true), labelStyle, softWrap = false)
-        drawText(halo, topLeft = Offset(left, top), drawStyle = Stroke(width = 4.dp.toPx()))
-        drawText(layout, topLeft = Offset(left, top))
+        lines.forEachIndexed { i, ln ->
+            val layout = measurer.measure(line(ln.text, ln.score, false), labelStyle, softWrap = false)
+            val tw2 = layout.size.width.toFloat()
+            val left = when (anchor) {
+                TextAlign.Center -> lx - tw2 / 2
+                TextAlign.Start -> lx
+                else -> lx - tw2
+            }.coerceIn(2f, max(2f, size.width - tw2 - 2f))
+            // Centre each line's glyph box in its line slot.
+            val y = top + i * lineH + (lineH - layout.size.height) / 2
+            val halo = measurer.measure(line(ln.text, ln.score, true), labelStyle, softWrap = false)
+            drawText(halo, topLeft = Offset(left, y), drawStyle = Stroke(width = 4.dp.toPx()))
+            drawText(layout, topLeft = Offset(left, y))
+        }
     }
 
     if (model.wedges.isNotEmpty()) {

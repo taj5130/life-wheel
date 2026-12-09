@@ -199,7 +199,7 @@ Drawn for one level (the scope's children), at the check-in being viewed (or the
   slice (angle ∝ share, small gap `min(0.007 rad, 12% of slice)` between slices), radius by the
   leaf's score. Fill `pet`, or `acc` if the wedge's area is hot.
 - Previous check-in: thin arc (`ink`, 40% opacity) across the wedge at the previous score.
-- Label outside at the mid-angle, `R + 10` away: name (truncated with "…" to fit) and score in bold
+- Label outside at the mid-angle, `R + 10` away: name (wrapped by word onto up to two lines; "…" only when a single word or a third line would not fit) and score in bold
   (coral if hot). Anchor start/middle/end by side.
 - Centre: circle in background colour, overall (or the scope area's score) with one decimal, "weighted" under it.
 - Animation: wedges grow from 30% scale on first appearance (0.7 s), off with reduced motion.
