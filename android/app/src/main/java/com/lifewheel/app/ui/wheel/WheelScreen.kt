@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -57,13 +55,14 @@ import com.lifewheel.app.ui.SectionTitle
 import com.lifewheel.app.ui.fdate
 import com.lifewheel.app.ui.theme.ButtonShape
 import com.lifewheel.app.ui.theme.CardShape
+import com.lifewheel.app.ui.data.DataIcon
 import com.lifewheel.app.ui.theme.Lw
 import com.lifewheel.app.ui.theme.LwType
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 @Composable
-fun WheelScreen(vm: AppViewModel, onAccount: () -> Unit, animate: Boolean = true) {
+fun WheelScreen(vm: AppViewModel, onData: () -> Unit, animate: Boolean = true) {
     val d by vm.data.collectAsStateWithLifecycle()
     val viewingId by vm.viewingId.collectAsStateWithLifecycle()
     val root by vm.root.collectAsStateWithLifecycle()
@@ -72,7 +71,7 @@ fun WheelScreen(vm: AppViewModel, onAccount: () -> Unit, animate: Boolean = true
     val t = d.tree
 
     LazyColumn(Modifier.fillMaxSize()) {
-        item { Header(vm, c, prev, d.checkIns.size, d.latest?.date, onAccount) }
+        item { Header(vm, c, prev, d.checkIns.size, d.latest?.date, onData) }
 
         if (d.loading && !d.loaded) {
             item { Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
@@ -163,7 +162,7 @@ fun WheelScreen(vm: AppViewModel, onAccount: () -> Unit, animate: Boolean = true
 }
 
 @Composable
-private fun Header(vm: AppViewModel, c: CheckIn?, prev: CheckIn?, count: Int, lastDate: String?, onAccount: () -> Unit) {
+private fun Header(vm: AppViewModel, c: CheckIn?, prev: CheckIn?, count: Int, lastDate: String?, onData: () -> Unit) {
     val d by vm.data.collectAsStateWithLifecycle()
     val t = d.tree
     val o = Scoring.overall(t, c)
@@ -173,8 +172,8 @@ private fun Header(vm: AppViewModel, c: CheckIn?, prev: CheckIn?, count: Int, la
     Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ScreenTitle("Life Wheel", Modifier.weight(1f))
-            IconButton(onClick = onAccount, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Filled.AccountCircle, contentDescription = "Account", tint = Lw.colors.ink, modifier = Modifier.size(30.dp))
+            IconButton(onClick = onData, modifier = Modifier.size(48.dp)) {
+                Icon(DataIcon, contentDescription = "Data", tint = Lw.colors.ink, modifier = Modifier.size(28.dp))
             }
         }
         Row(Modifier.padding(top = 4.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {

@@ -1,7 +1,12 @@
 # Life Wheel for Android
 
 Kotlin + Jetpack Compose (Material 3), single activity, Navigation Compose with a bottom bar
-(Wheel / Check-in / History / Areas; Account opens from the person icon on the Wheel tab).
+(Wheel / Check-in / History / Areas; Data opens from the icon in the Wheel tab's header).
+
+A personal, local-first app: no account, no server, no network permission. Areas and check-ins live
+in a Room (SQLite) database on the phone, which Android Auto Backup includes, so they come back on a
+new phone. Export / Import of one JSON file ([`../spec/export-format.md`](../spec/export-format.md))
+moves data between devices and platforms.
 Package and application id: `com.lifewheel.app`. minSdk 26, compile/target SDK 35.
 
 It follows [`../spec/SPEC.md`](../spec/SPEC.md). Scoring is a pure Kotlin port of
@@ -16,51 +21,26 @@ It follows [`../spec/SPEC.md`](../spec/SPEC.md). Scoring is a pure Kotlin port o
 
 ## Configure
 
-Copy `local.properties.example` to `local.properties` (gitignored) and fill in:
+`local.properties` (gitignored; see `local.properties.example`) needs only `sdk.dir`, which Android
+Studio writes. Optional keys, also accepted as `-PKEY=value` or environment variables:
 
 | Key | What |
 |---|---|
-| `sdk.dir` | Path to the Android SDK (Android Studio writes this for you). |
-| `SUPABASE_URL` | Supabase → Project Settings → API → Project URL. |
-| `SUPABASE_ANON_KEY` | Same page, the **anon public** key. Never the `service_role` key. |
-| `GOOGLE_WEB_CLIENT_ID` | The **Web application** OAuth client ID from Google Cloud (see below). |
-| `DEMO` | `true` to run on built-in sample data with no sign-in and no network. |
+| `DEMO` | `true` to run on built-in sample data kept in memory (nothing is stored). |
+| `RELEASE_*` | Release signing, see below. |
 
-`-PKEY=value` overrides `local.properties`; environment variables are the last fallback. They are compiled into
-`BuildConfig`. Missing values never break the build: without Supabase settings the sign-in screen
-says what is missing and offers "Try the demo"; without `GOOGLE_WEB_CLIENT_ID` the Google button
-explains that Google sign-in is not set up.
+## Data and backup
 
-Set up the Supabase project first: [`../supabase/SETUP.md`](../supabase/SETUP.md). In
-Authentication → URL Configuration add the redirect URL `lifewheel://auth-callback`.
-
-### Google (native, Credential Manager)
-
-1. In Google Cloud Console create a **Web application** OAuth client (its ID and secret go into
-   Supabase → Authentication → Providers → Google) and an **Android** OAuth client for package
-   `com.lifewheel.app` with your signing certificate's SHA-1 (`./gradlew signingReport`; add the
-   debug and the release SHA-1).
-2. In Supabase's Google provider, add the web client ID under "Authorized Client IDs".
-3. Put the **web** client ID in `GOOGLE_WEB_CLIENT_ID`.
-
-The app uses supabase-kt `compose-auth` (`rememberSignInWithGoogle`), which shows the Credential
-Manager sheet and signs in to Supabase with `signInWithIdToken` and a nonce.
-
-### Apple (browser OAuth)
-
-Follow the Apple section of `supabase/SETUP.md` (Services ID with return URL
-`https://<project-ref>.supabase.co/auth/v1/callback`). The app opens Supabase's Apple OAuth flow in
-a Custom Tab; Supabase redirects to `lifewheel://auth-callback`, which `MainActivity` receives
-(intent filter in `AndroidManifest.xml`) and hands to `handleDeeplinks` (PKCE flow).
-
-### Email
-
-Email + password, 6-digit email codes (`signInWith(OTP)` then `verifyEmailOtp`) and password reset
-all use the Email provider. Make sure the Magic Link template contains `{{ .Token }}` (SETUP.md).
-"Forgot password?" sends a reset email whose link returns to `lifewheel://auth-callback`; the app
-then shows "Set a new password". With PKCE the link carries only a code, so the app recognises it as
-a reset because the reset was requested on the same device in the last 24 hours (open the link on
-the phone that asked for it).
+- Database: `life-wheel.db` (Room, `data/room/Database.kt`), schema history in `app/schemas/`.
+  Bump the version and add a migration for any schema change; never ship a destructive migration.
+- Auto Backup: `android:allowBackup="true"` with `res/xml/data_extraction_rules.xml` (Android 12+,
+  cloud backup and device transfer) and `res/xml/backup_rules.xml` (Android 11 and lower), both
+  including only the `database` domain. Test with `adb shell bmgr backupnow com.lifewheel.app`,
+  then uninstall and reinstall the app (Android restores the backup at install).
+- Data screen: Export writes `life-wheel-YYYY-MM-DD.json` through the system file picker
+  (`ACTION_CREATE_DOCUMENT`); Import reads one (`ACTION_OPEN_DOCUMENT`), validates it, asks
+  "Replace everything on this device with N areas and M check-ins from <exportedAt>?" and replaces
+  everything in one transaction. Erase all data asks you to type ERASE.
 
 ## Build, run, test
 
@@ -68,7 +48,7 @@ the phone that asked for it).
 cd android
 ./gradlew assembleDebug                 # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew installDebug                  # onto a connected device or emulator
-./gradlew testDebugUnitTest             # scoring cases + view-model tests + screenshot tests (render only)
+./gradlew testDebugUnitTest             # scoring, export format, Room, view-model and screenshot tests (render only)
 ./gradlew recordRoborazziDebug          # also writes screenshots to app/build/outputs/roborazzi/
 ./gradlew assembleDebug -PDEMO=true     # demo build with sample data
 ```
@@ -78,11 +58,18 @@ Tests:
 - `scoring/ScoringCasesTest` reads `spec/scoring-cases.json` straight from the repository (it walks
   up from the module directory; the Gradle test task also passes the repo root) and checks overall,
   scores, slices, focus rows (order, priority, hot, drag, changes) and insights within `tolerance`.
-- `ui/AppViewModelTest` runs check-in, edit, delete, area and starter-set flows against the demo
-  repository (Robolectric).
-- `screenshots/ScreenshotTest` renders sign-in, wheel (top level, scrolled focus list, drilled into
-  Sleep), check-in, history list and detail, trends, areas, account and the two empty states, in
-  light and dark, at Pixel 7 size, with Roborazzi on Robolectric (native graphics).
+- `backup/ExportFormatTest` (plain JVM) imports `spec/export-example.json` in place (14 areas,
+  4 check-ins, overall 5.41 / 5.63 / 5.84 / 5.85), checks that exporting it again gives the same
+  bytes, that a round trip is lossless, and every validation rule's exact message.
+- `data/RoomRepositoryTest` runs the Room repository on Robolectric's SQLite: import / export,
+  edit keeps id and createdAt, delete + undo restores the same record, archive + undo touch the
+  same set, erase.
+- `ui/AppViewModelTest` runs check-in, edit, delete + undo, area, import, export and erase flows
+  against the in-memory demo repository (Robolectric).
+- `screenshots/ScreenshotTest` renders wheel (top level, scrolled focus list, drilled into Sleep),
+  check-in, history list and detail, trends, areas, the Data screen (plus import confirmation,
+  rejected file and erase confirmation) and the two empty states, in light and dark, at Pixel 7
+  size, with Roborazzi on Robolectric (native graphics).
 
 Robolectric's Android 15 runtime jar is downloaded by Gradle (configuration `robolectricSdk`, from
 Google's Maven Central mirror because repo1.maven.org rate-limits that large file) and tests run
@@ -93,13 +80,15 @@ Robolectric offline against it.
 ```
 app/src/main/java/com/lifewheel/app/
   scoring/Scoring.kt          pure Kotlin scoring (no Android imports) + display formatting
-  data/Repository.kt          LifeWheelRepository + AuthGateway interfaces, starter areas
-  data/SupabaseRepository.kt  spec section 2 calls (select, save_check_in, set_area_archived, ...)
-  data/SupabaseAuth.kt        Supabase client, auth flows, Keystore-encrypted session storage
-  data/DemoRepository.kt      in-memory data + demo auth (DEMO flag, screenshot tests)
-  ui/AppViewModel.kt          app state (StateFlow): data, draft check-in, wheel level, messages
+  backup/Records.kt           stored records (Area, CheckIn, item) and tree / date ordering, pure Kotlin
+  backup/ExportFormat.kt      export file v1: writer and validating reader, pure Kotlin
+  data/Repository.kt          LifeWheelRepository (spec section 2 operations), starter areas
+  data/RoomRepository.kt      the on-device implementation
+  data/room/Database.kt       Room entities, DAO (one transaction per operation), database
+  data/DemoRepository.kt      in-memory data (DEMO flag, tests)
+  ui/AppViewModel.kt          app state (StateFlow): data, draft check-in, wheel level, import, messages
   ui/wheel/WheelCanvas.kt     the wheel (Canvas, spec section 5) with angle/radius hit-testing
-  ui/...                      screens: wheel, check-in, history + trends, areas, account, sign-in
+  ui/...                      screens: wheel, check-in, history + trends, areas, data
 ```
 
 ## Release
@@ -108,21 +97,17 @@ app/src/main/java/com/lifewheel/app/
    and keep it out of git (`*.jks` is ignored).
 2. In `local.properties` (or as `-P`/environment variables) set `RELEASE_STORE_FILE` (relative to
    `android/`), `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`.
-3. `./gradlew bundleRelease` → `app/build/outputs/bundle/release/app-release.aab`. With Play App
-   Signing, add the **app signing** certificate's SHA-1 (Play Console → App integrity) to the
-   Android OAuth client in Google Cloud, or Google sign-in fails in the Play build.
+3. `./gradlew bundleRelease` → `app/build/outputs/bundle/release/app-release.aab`. Play data
+   safety: no data collected or shared.
 4. Bump `versionCode` / `versionName` in `app/build.gradle.kts` for each upload.
 
-Minification is off. If you turn on R8 (`isMinifyEnabled = true`), test the release build: keep
-rules for the `@Serializable` row classes are in `proguard-rules.pro`, and Ktor / supabase-kt may
-need more.
+Minification is off. If you turn on R8 (`isMinifyEnabled = true`), test the release build,
+including an export and an import.
 
 ## Known limits
 
-- Sign-in with Supabase, Google and Apple is built but was only compiled and unit tested here, not
-  run against a live project.
 - On phones the wheel follows the spec's label room (56 dp with more than four wedges), so long
   side labels are truncated ("Wo… 7"); the focus list below the wheel shows full names, and the
   wheel's accessibility description lists every area with its score.
-- Undoing a deleted check-in re-creates it with the same values through `save_check_in`; it gets a
-  new id and creation time.
+- Auto Backup and the system file pickers were not exercised on a device here; they are covered
+  only by the unit tests around them.

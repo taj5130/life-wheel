@@ -1,14 +1,7 @@
 # Copy to local.properties (gitignored) and fill in. All values are optional for building.
 sdk.dir=/path/to/Android/sdk
 
-# Supabase: Project Settings -> API
-SUPABASE_URL=https://your-project-ref.supabase.co
-SUPABASE_ANON_KEY=your-anon-public-key
-
-# Google Cloud Console: the *Web application* OAuth client ID (not the Android one)
-GOOGLE_WEB_CLIENT_ID=1234567890-abc.apps.googleusercontent.com
-
-# true = use the built-in demo data instead of Supabase (no sign-in needed)
+# true = run on built-in sample data kept in memory (nothing is stored on the device)
 DEMO=false
 
 # Release signing (optional)

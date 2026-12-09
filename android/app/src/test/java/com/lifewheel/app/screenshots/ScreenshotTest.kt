@@ -4,21 +4,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performScrollToIndex
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
-import com.lifewheel.app.data.DemoAuth
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import kotlinx.coroutines.Dispatchers
+import com.lifewheel.app.BuildConfig
+import com.lifewheel.app.backup.SpecFiles
 import com.lifewheel.app.data.DemoData
 import com.lifewheel.app.data.DemoRepository
 import com.lifewheel.app.data.Snapshot
 import com.lifewheel.app.ui.AppViewModel
 import com.lifewheel.app.ui.MainScaffold
 import com.lifewheel.app.ui.Routes
-import com.lifewheel.app.ui.auth.SignInScreen
-import com.lifewheel.app.ui.auth.SignInViewModel
+import com.lifewheel.app.ui.data.DataScreen
 import com.lifewheel.app.ui.theme.LifeWheelTheme
 import com.lifewheel.app.ui.theme.Lw
 import org.junit.Rule
@@ -51,23 +57,25 @@ class ScreenshotTest(private val dark: Boolean) {
     private val today = LocalDate.of(2026, 12, 9)
 
     private fun vm(snapshot: Snapshot = DemoData.snapshot()) =
-        AppViewModel(DemoRepository(snapshot), DemoAuth(), today = { today }, initial = snapshot)
+        AppViewModel(DemoRepository(snapshot), today = { today }, initial = snapshot, io = Dispatchers.Unconfined)
 
-    private fun shot(name: String, after: () -> Unit = {}, content: @Composable () -> Unit) {
+    /** [screen] = true captures every window (dialogs included), not just the compose root. */
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun shot(name: String, after: () -> Unit = {}, screen: Boolean = false, content: @Composable () -> Unit) {
         if (dark) RuntimeEnvironment.setQualifiers("+night")
+        // Dialogs with a text field never idle on Robolectric while the clock runs; step it by hand.
+        if (screen) compose.mainClock.autoAdvance = false
         compose.setContent {
             LifeWheelTheme(dark = dark) {
                 Surface(Modifier.fillMaxSize(), color = Lw.colors.bg) { content() }
             }
         }
+        if (screen) compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         after()
         compose.waitForIdle()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/${name}_${if (dark) "dark" else "light"}.png")
-    }
-
-    @Test fun signIn() = shot("01_sign_in") {
-        SignInScreen(SignInViewModel(DemoAuth(signedIn = false)), configured = true, onGoogle = {})
+        val file = "build/outputs/roborazzi/${name}_${if (dark) "dark" else "light"}.png"
+        if (screen) captureScreenRoboImage(file) else compose.onRoot().captureRoboImage(file)
     }
 
     @Test fun wheel() = shot("02_wheel") { MainScaffold(vm(), animate = false) }
@@ -94,11 +102,30 @@ class ScreenshotTest(private val dark: Boolean) {
 
     @Test fun areas() = shot("09_areas") { MainScaffold(vm(), initialRoute = Routes.AREAS) }
 
-    @Test fun account() = shot("10_account") { MainScaffold(vm(), initialRoute = Routes.ACCOUNT) }
+    @Test fun data() = shot("10_data") { MainScaffold(vm(), initialRoute = Routes.DATA) }
 
     @Test fun emptyAreas() = shot("11_empty") { MainScaffold(vm(Snapshot(emptyList(), emptyList())), animate = false) }
 
     @Test fun noCheckIns() = shot("12_no_check_ins") {
         MainScaffold(vm(Snapshot(DemoData.areas(), emptyList())), animate = false)
+    }
+
+    @Test fun dataImportConfirm() {
+        val m = vm()
+        m.prepareImport { SpecFiles.exportExample() }
+        shot("13_data_import_confirm", screen = true) { DataScreen(m, onBack = {}) }
+    }
+
+    @Test fun dataImportRejected() {
+        val m = vm()
+        m.prepareImport { "{\"format\":\"life-wheel\",\"version\":1,\"areas\":[],\"checkIns\":[{\"id\":\"a\",\"date\":\"2026-02-30\"}]}" }
+        shot("14_data_import_rejected", screen = true) { DataScreen(m, onBack = {}) }
+    }
+
+    @Test fun dataErase() {
+        val m = vm()
+        shot("15_data_erase", after = {
+            compose.onNode(hasScrollAction()).performScrollToNode(hasText("Life Wheel ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"))
+        }) { DataScreen(m, onBack = {}, startErasing = true) }
     }
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup on Android 11 and lower (android:fullBackupContent). Backs up only the Room
+     database (life-wheel.db with its -wal / -shm files), which holds all areas and check-ins. -->
+<full-backup-content>
+    <include domain="database" path="." />
+</full-backup-content>

@@ -2,66 +2,60 @@ package com.lifewheel.app.data
 
 import com.lifewheel.app.scoring.Area
 import com.lifewheel.app.scoring.CheckIn
-import kotlinx.coroutines.flow.StateFlow
+import com.lifewheel.app.backup.CheckInRecord
+import com.lifewheel.app.backup.LibraryData
 
-/** Everything the app loads at once: all areas (archived included) and all check-ins. */
+/** Everything the app loads at once: all areas (archived included) and all check-ins, in scoring shapes. */
 data class Snapshot(val areas: List<Area>, val checkIns: List<CheckIn>)
 
-/** One row of `p_items` for `save_check_in`. */
+fun LibraryData.toSnapshot() = Snapshot(areas.map { it.toArea() }, checkIns.map { it.toCheckIn() })
+
+/** One item of a check-in being saved. */
 data class SaveItem(val areaId: String, val score: Int?, val importance: Int, val note: String?)
 
-/** Data calls from spec section 2. One Supabase implementation, one in-memory demo implementation. */
+/**
+ * Data operations from spec section 2, each atomic. Data lives only on the device: Room in the app,
+ * in memory for the DEMO build flag and tests.
+ */
 interface LifeWheelRepository {
-    suspend fun load(): Snapshot
+    suspend fun load(): Snapshot = exportData().toSnapshot()
 
-    /** Create (id = null) or replace a check-in. Returns its id. */
+    /** Every stored record, for export (and for [load]). */
+    suspend fun exportData(): LibraryData
+
+    /** Create (id = null) or replace a check-in's date, reflection and items. Keeps id and createdAt. Returns its id. */
     suspend fun saveCheckIn(id: String?, date: String, reflection: String, items: List<SaveItem>): String
 
-    suspend fun deleteCheckIn(id: String)
+    /** Deletes a check-in and returns the deleted record (for undo), or null if there was none. */
+    suspend fun deleteCheckIn(id: String): CheckInRecord?
+
+    /** Undo of [deleteCheckIn]: puts back the same record, same id and createdAt. */
+    suspend fun restoreCheckIn(record: CheckInRecord)
 
     /** Insert an area with default importance 3. */
     suspend fun addArea(name: String, parentId: String?, sortOrder: Int, defaultImportance: Int = 3): Area
 
     suspend fun renameArea(id: String, name: String)
 
-    /** Update sort_order of the given areas (used to swap two siblings). */
+    /** Update sortOrder of the given areas (used to swap two siblings). */
     suspend fun setSortOrders(orders: Map<String, Int>)
 
-    /** Archive or restore an area and its whole branch. */
-    suspend fun setAreaArchived(id: String, archived: Boolean)
-}
+    /** Sets archivedAt on the area and its whole subtree; returns the ids it changed (for undo). */
+    suspend fun archiveArea(id: String): List<String>
 
-sealed interface AuthState {
-    data object Loading : AuthState
-    data object SignedOut : AuthState
-    data class SignedIn(val email: String, val provider: String) : AuthState
-}
+    /** Undo of [archiveArea]: clears archivedAt on exactly those areas. */
+    suspend fun unarchiveAreas(ids: List<String>)
 
-sealed interface SignUpResult {
-    data object SignedIn : SignUpResult
-    data object CheckEmail : SignUpResult
-}
+    /** Import: replaces all areas and check-ins in one transaction. */
+    suspend fun replaceAll(data: LibraryData)
 
-/** Authentication calls (spec section 7). */
-interface AuthGateway {
-    val state: StateFlow<AuthState>
+    /** Deletes everything stored on the device. */
+    suspend fun eraseAll()
 
-    /** True after a password-recovery link opened the app: ask for a new password. */
-    val recovery: StateFlow<Boolean>
+    /** ISO timestamp of the last successful export, or null. */
+    suspend fun lastExportAt(): String?
 
-    /** False when the Supabase URL / key are missing. */
-    val configured: Boolean
-
-    suspend fun signInWithPassword(email: String, password: String)
-    suspend fun signUp(email: String, password: String): SignUpResult
-    suspend fun sendEmailCode(email: String)
-    suspend fun verifyEmailCode(email: String, code: String)
-    suspend fun sendPasswordReset(email: String)
-    suspend fun updatePassword(password: String)
-    suspend fun signInWithApple()
-    suspend fun signOut()
-    suspend fun deleteAccount()
-    fun clearRecovery()
+    suspend fun setLastExportAt(timestamp: String)
 }
 
 /** Starter areas ("Start with suggested areas"), spec section 4. */

@@ -2,7 +2,8 @@ package com.lifewheel.app.ui
 
 import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.lifewheel.app.data.DemoAuth
+import com.lifewheel.app.backup.ExportFormat
+import com.lifewheel.app.backup.SpecFiles
 import com.lifewheel.app.data.DemoData
 import com.lifewheel.app.data.DemoRepository
 import com.lifewheel.app.data.Snapshot
@@ -11,6 +12,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -26,7 +31,7 @@ class AppViewModelTest {
     private fun vm(): Pair<AppViewModel, DemoRepository> {
         val snap = DemoData.snapshot()
         val repo = DemoRepository(snap)
-        return AppViewModel(repo, DemoAuth(), today = { today }, initial = snap) to repo
+        return AppViewModel(repo, today = { today }, initial = snap, now = { "2026-12-09T12:00:00Z" }, io = Dispatchers.Unconfined) to repo
     }
 
     @Test
@@ -102,13 +107,99 @@ class AppViewModelTest {
         assertEquals("Savings", vm.data.value.tree.byId[kids[0].id]!!.name)
     }
 
+    /** Collects the view model's messages (toasts) from now on. */
+    private fun messages(vm: AppViewModel): MutableList<UiMessage> {
+        val out = mutableListOf<UiMessage>()
+        CoroutineScope(Dispatchers.Main.immediate).launch { vm.messages.collect { out += it } }
+        return out
+    }
+
     @Test
-    fun deleteCheckInRemovesIt() {
-        val (vm, _) = vm()
+    fun deleteCheckInRemovesItAndUndoRestoresTheSameRecord() {
+        val (vm, repo) = vm()
+        val msgs = messages(vm)
+        val before = runBlocking { repo.exportData() }.checkIns.first { it.id == "demo-4" }
         vm.deleteCheckIn("demo-4")
         idle()
         assertEquals(3, vm.data.value.checkIns.size)
         assertEquals("demo-3", vm.data.value.latest!!.id)
+
+        val toast = msgs.last()
+        assertEquals("Check-in deleted", toast.text)
+        toast.undo!!.invoke()
+        idle()
+        assertEquals(4, vm.data.value.checkIns.size)
+        assertEquals(before, runBlocking { repo.exportData() }.checkIns.first { it.id == "demo-4" })
+        assertEquals("demo-4", vm.data.value.latest!!.id)
+    }
+
+    @Test
+    fun removeAreaUndoRestoresOnlyThatBranch() {
+        val (vm, _) = vm()
+        val msgs = messages(vm)
+        vm.removeArea("food")
+        idle()
+        vm.removeArea("health")
+        idle()
+        msgs.last().undo!!.invoke()
+        idle()
+        val t = vm.data.value.tree
+        assertEquals("Health & body", t.byId["health"]?.name)
+        assertEquals("Sleep", t.byId["sleep"]?.name)
+        assertNull("Food was removed separately and stays removed", t.byId["food"])
+    }
+
+    @Test
+    fun importAsksFirstThenReplacesEverything() {
+        val (vm, repo) = vm()
+        vm.prepareImport { "{\"format\":\"life-wheel\",\"version\":3}" }
+        idle()
+        assertEquals(ImportState.Rejected(ExportFormat.NEWER_VERSION), vm.importState.value)
+        assertEquals("nothing changed", 4, vm.data.value.checkIns.size)
+        assertEquals("demo-4", vm.data.value.latest!!.id)
+        vm.cancelImport()
+
+        vm.prepareImport { SpecFiles.exportExample() }
+        idle()
+        val confirm = vm.importState.value as ImportState.Confirm
+        assertEquals(14, confirm.areaCount)
+        assertEquals(4, confirm.checkInCount)
+        assertEquals("demo-4", vm.data.value.latest!!.id)
+
+        vm.confirmImport()
+        idle()
+        val d = vm.data.value
+        assertEquals(ImportState.Idle, vm.importState.value)
+        assertEquals(14, d.areas.size)
+        assertEquals(4, d.checkIns.size)
+        assertEquals("2026-12-03", d.latest!!.date)
+        assertEquals(5.85, Scoring.overall(d.tree, d.latest)!!, 0.005)
+        assertEquals(14, runBlocking { repo.exportData() }.areas.size)
+    }
+
+    @Test
+    fun exportWritesTheFileAndRemembersWhen() {
+        val (vm, _) = vm()
+        var written: String? = null
+        assertEquals("life-wheel-2026-12-09.json", vm.exportFileName())
+        vm.export { written = it }
+        idle()
+        assertEquals("2026-12-09T12:00:00Z", vm.lastExportAt.value)
+        val back = ExportFormat.decode(written!!)
+        assertEquals("2026-12-09T12:00:00Z", back.exportedAt)
+        assertEquals(13, back.areas.size)
+        assertEquals(4, back.checkIns.size)
+    }
+
+    @Test
+    fun eraseAllEmptiesTheApp() {
+        val (vm, _) = vm()
+        vm.setRoot("health")
+        vm.eraseAll()
+        idle()
+        assertTrue(vm.data.value.areas.isEmpty())
+        assertTrue(vm.data.value.checkIns.isEmpty())
+        assertNull(vm.root.value)
     }
 
     @Test
@@ -123,7 +214,7 @@ class AppViewModelTest {
     @Test
     fun emptyStartWithSuggestedCreatesStarterSet() {
         val repo = DemoRepository(Snapshot(emptyList(), emptyList()))
-        val vm = AppViewModel(repo, DemoAuth(), today = { today }, initial = Snapshot(emptyList(), emptyList()))
+        val vm = AppViewModel(repo, today = { today }, initial = Snapshot(emptyList(), emptyList()))
         vm.startWithSuggested()
         idle()
         val t = vm.data.value.tree

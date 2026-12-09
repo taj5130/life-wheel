@@ -2,9 +2,10 @@ package com.lifewheel.app.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.lifewheel.app.data.AuthGateway
-import com.lifewheel.app.data.AuthState
-import com.lifewheel.app.data.FriendlyException
+import com.lifewheel.app.backup.ExportFormat
+import com.lifewheel.app.backup.ImportException
+import com.lifewheel.app.backup.LibraryData
+import com.lifewheel.app.backup.nowTimestamp
 import com.lifewheel.app.data.LifeWheelRepository
 import com.lifewheel.app.data.SaveItem
 import com.lifewheel.app.data.Snapshot
@@ -15,6 +16,8 @@ import com.lifewheel.app.scoring.Item
 import com.lifewheel.app.scoring.Scoring
 import com.lifewheel.app.scoring.Tree
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -24,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import kotlin.coroutines.CoroutineContext
 import kotlin.math.roundToInt
 
 /** Loaded data. [checkIns] are sorted by date, then createdAt. */
@@ -56,13 +60,31 @@ data class Draft(
 
 data class UiMessage(val text: String, val undo: (() -> Unit)? = null)
 
+/** State of the Data screen's import: a validated file waiting for confirmation, or why a file was rejected. */
+sealed interface ImportState {
+    data object Idle : ImportState
+    data class Confirm(val data: LibraryData) : ImportState {
+        val areaCount get() = data.areas.size
+        val checkInCount get() = data.checkIns.size
+    }
+    data class Rejected(val message: String) : ImportState
+}
+
+/** Shown on the Data screen. */
+const val STORAGE_NOTE = "Stored on this phone and included in Android backups."
+const val DEMO_STORAGE_NOTE = "Demo data, kept in memory only. Changes are lost when the app closes."
+
 const val DRAFT_ID = "draft"
 
 class AppViewModel(
     private val repo: LifeWheelRepository,
-    val auth: AuthGateway,
     private val today: () -> LocalDate = { LocalDate.now() },
     initial: Snapshot? = null,
+    /** Where data lives, one sentence for the Data screen. */
+    val storageNote: String = STORAGE_NOTE,
+    private val now: () -> String = ::nowTimestamp,
+    /** Where file reading/writing and JSON work run. */
+    private val io: CoroutineContext = Dispatchers.IO,
 ) : ViewModel() {
 
     private val _data = MutableStateFlow(
@@ -98,21 +120,26 @@ class AppViewModel(
 
     fun today(): LocalDate = today.invoke()
 
+    /** Last successful export (ISO timestamp), for the Data screen. */
+    private val _lastExportAt = MutableStateFlow<String?>(null)
+    val lastExportAt: StateFlow<String?> = _lastExportAt.asStateFlow()
+
+    private val _importState = MutableStateFlow<ImportState>(ImportState.Idle)
+    val importState: StateFlow<ImportState> = _importState.asStateFlow()
+
+    /** True while an export, import or erase is running. */
+    private val _dataBusy = MutableStateFlow(false)
+    val dataBusy: StateFlow<Boolean> = _dataBusy.asStateFlow()
+
     init {
-        if (initial == null) {
-            viewModelScope.launch {
-                auth.state.collect { s ->
-                    when (s) {
-                        is AuthState.SignedIn -> refresh()
-                        AuthState.SignedOut -> {
-                            _data.value = DataState(loading = false)
-                            _viewingId.value = null
-                            _root.value = null
-                            _draft.value = Draft(date = today())
-                        }
-                        AuthState.Loading -> Unit
-                    }
-                }
+        if (initial == null) refresh()
+        viewModelScope.launch {
+            try {
+                _lastExportAt.value = repo.lastExportAt()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Not essential; the Data screen then shows no date.
             }
         }
     }
@@ -121,11 +148,8 @@ class AppViewModel(
         _messages.tryEmit(UiMessage(text, undo))
     }
 
-    private fun errorText(e: Throwable) = when (e) {
-        is FriendlyException -> e.message ?: "Something went wrong."
-        is java.io.IOException -> "Can't reach the server. Check your connection and try again."
-        else -> e.message?.takeIf { it.length < 160 } ?: "Something went wrong. Try again."
-    }
+    private fun errorText(e: Throwable) =
+        e.message?.takeIf { it.isNotBlank() && it.length < 160 } ?: "Something went wrong. Try again."
 
     private fun launchSafe(block: suspend () -> Unit) = viewModelScope.launch {
         try {
@@ -294,20 +318,14 @@ class AppViewModel(
         }
     }
 
-    fun deleteCheckIn(id: String) {
-        val old = _data.value.checkIn(id) ?: return
-        launchSafe {
-            repo.deleteCheckIn(id)
-            reload()
-            say("Check-in deleted") {
-                launchSafe {
-                    // Re-save the deleted check-in with its old values.
-                    val known = _data.value.areas.map { it.id }.toSet()
-                    val items = old.items.filterKeys { it in known }
-                        .map { (areaId, v) -> SaveItem(areaId, v.score?.roundToInt(), v.importance, v.note) }
-                    repo.saveCheckIn(null, old.date, old.reflection, items)
-                    reload()
-                }
+    fun deleteCheckIn(id: String) = launchSafe {
+        val old = repo.deleteCheckIn(id) ?: return@launchSafe
+        reload()
+        say("Check-in deleted") {
+            launchSafe {
+                // Puts back the same record: same id, createdAt and items.
+                repo.restoreCheckIn(old)
+                reload()
             }
         }
     }
@@ -358,11 +376,11 @@ class AppViewModel(
     fun removeArea(id: String) {
         val a = _data.value.tree.byId[id] ?: return
         launchSafe {
-            repo.setAreaArchived(id, true)
+            val changed = repo.archiveArea(id)
             reload()
             say("Removed ${a.name}") {
                 launchSafe {
-                    repo.setAreaArchived(id, false)
+                    repo.unarchiveAreas(changed)
                     reload()
                 }
             }
@@ -376,19 +394,96 @@ class AppViewModel(
         return count(id)
     }
 
-    // ---------------------------------------------------------------- account
+    // ---------------------------------------------------------------- data (export, import, erase)
 
-    fun signOut() = launchSafe { auth.signOut() }
+    /** Suggested file name for an export today (local date). */
+    fun exportFileName(): String = ExportFormat.fileName(today())
 
-    fun deleteAccount(onDone: () -> Unit = {}) = launchSafe {
-        auth.deleteAccount()
-        onDone()
+    /** Builds the export file and hands it to [write] (the document the person picked), off the main thread. */
+    fun export(write: suspend (String) -> Unit) {
+        if (_dataBusy.value) return
+        _dataBusy.value = true
+        viewModelScope.launch {
+            try {
+                val t = now()
+                withContext(io) { write(ExportFormat.encode(repo.exportData(), exportedAt = t)) }
+                repo.setLastExportAt(t)
+                _lastExportAt.value = t
+                say("Data exported")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                say("Couldn't write the file. Nothing was exported.")
+            } finally {
+                _dataBusy.value = false
+            }
+        }
     }
 
-    fun changePassword(password: String) = launchSafe {
-        auth.updatePassword(password)
-        say("Password changed")
+    /** Reads and validates a file; on success asks for confirmation ([ImportState.Confirm]). Changes nothing yet. */
+    fun prepareImport(read: suspend () -> String) {
+        if (_dataBusy.value) return
+        _dataBusy.value = true
+        viewModelScope.launch {
+            try {
+                val data = withContext(io) { ExportFormat.decode(read(), now) }
+                _importState.value = ImportState.Confirm(data)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ImportException) {
+                _importState.value = ImportState.Rejected(e.message ?: ExportFormat.NOT_AN_EXPORT)
+            } catch (e: Exception) {
+                _importState.value = ImportState.Rejected("Couldn't read that file.")
+            } finally {
+                _dataBusy.value = false
+            }
+        }
     }
+
+    fun cancelImport() {
+        _importState.value = ImportState.Idle
+    }
+
+    /** Replaces everything on the device with the confirmed file, in one transaction. */
+    fun confirmImport() {
+        val pending = _importState.value as? ImportState.Confirm ?: return
+        _importState.value = ImportState.Idle
+        _dataBusy.value = true
+        launchSafe {
+            try {
+                repo.replaceAll(pending.data)
+                resetViewState()
+                reload()
+                say("Imported ${plural(pending.areaCount, "area")} and ${plural(pending.checkInCount, "check-in")}")
+            } finally {
+                _dataBusy.value = false
+            }
+        }
+    }
+
+    /** Deletes everything (the screen asks the person to type ERASE first). */
+    fun eraseAll() {
+        _dataBusy.value = true
+        launchSafe {
+            try {
+                repo.eraseAll()
+                _lastExportAt.value = null
+                resetViewState()
+                reload()
+                say("All data erased")
+            } finally {
+                _dataBusy.value = false
+            }
+        }
+    }
+
+    private fun resetViewState() {
+        _viewingId.value = null
+        _root.value = null
+        _draft.value = Draft(date = today())
+    }
+
+    private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
 }
 
 object Routes {
@@ -397,6 +492,6 @@ object Routes {
     const val HISTORY = "history"
     const val HISTORY_DETAIL = "history/{id}"
     const val AREAS = "areas"
-    const val ACCOUNT = "account"
+    const val DATA = "data"
     fun historyDetail(id: String) = "history/$id"
 }

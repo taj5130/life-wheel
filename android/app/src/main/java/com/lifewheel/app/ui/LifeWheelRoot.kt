@@ -1,13 +1,10 @@
 package com.lifewheel.app.ui
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -17,7 +14,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -40,9 +35,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.lifewheel.app.ui.account.AccountScreen
 import com.lifewheel.app.ui.areas.AreasScreen
 import com.lifewheel.app.ui.checkin.CheckInScreen
+import com.lifewheel.app.ui.data.DataScreen
 import com.lifewheel.app.ui.history.HistoryDetailScreen
 import com.lifewheel.app.ui.history.HistoryScreen
 import com.lifewheel.app.ui.theme.Lw
@@ -82,7 +77,7 @@ private fun NavHostController.goTab(route: String) {
     }
 }
 
-/** The signed-in app: bottom bar with Wheel / Check-in / History / Areas, Account from the Wheel header. */
+/** The app: bottom bar with Wheel / Check-in / History / Areas, Data from the Wheel header. */
 @Composable
 fun MainScaffold(vm: AppViewModel, initialRoute: String? = null, animate: Boolean = true, historyTab: Int = 0) {
     val nav = rememberNavController()
@@ -122,7 +117,7 @@ fun MainScaffold(vm: AppViewModel, initialRoute: String? = null, animate: Boolea
             NavigationBar(containerColor = Lw.colors.pane) {
                 for (t in tabs) {
                     val selected = when (t.route) {
-                        Routes.WHEEL -> route == Routes.WHEEL || route == Routes.ACCOUNT
+                        Routes.WHEEL -> route == Routes.WHEEL || route == Routes.DATA
                         Routes.HISTORY -> route == Routes.HISTORY || route == Routes.HISTORY_DETAIL
                         else -> route == t.route
                     }
@@ -144,7 +139,7 @@ fun MainScaffold(vm: AppViewModel, initialRoute: String? = null, animate: Boolea
         },
     ) { pad ->
         NavHost(nav, startDestination = Routes.WHEEL, modifier = Modifier.padding(pad)) {
-            composable(Routes.WHEEL) { WheelScreen(vm, onAccount = { nav.navigate(Routes.ACCOUNT) }, animate = animate) }
+            composable(Routes.WHEEL) { WheelScreen(vm, onData = { nav.navigate(Routes.DATA) }, animate = animate) }
             composable(Routes.CHECKIN) { CheckInScreen(vm) }
             composable(Routes.HISTORY) { HistoryScreen(vm, onOpen = { nav.navigate(Routes.historyDetail(it)) }, initialTab = historyTab) }
             composable(Routes.HISTORY_DETAIL) { entry ->
@@ -152,14 +147,7 @@ fun MainScaffold(vm: AppViewModel, initialRoute: String? = null, animate: Boolea
                 HistoryDetailScreen(vm, id, onBack = { nav.popBackStack() }, animate = animate)
             }
             composable(Routes.AREAS) { AreasScreen(vm) }
-            composable(Routes.ACCOUNT) { AccountScreen(vm, onBack = { nav.popBackStack() }) }
+            composable(Routes.DATA) { DataScreen(vm, onBack = { nav.popBackStack() }) }
         }
-    }
-}
-
-@Composable
-fun LoadingScreen() {
-    Surface(Modifier.fillMaxSize(), color = Lw.colors.bg) {
-        Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
     }
 }

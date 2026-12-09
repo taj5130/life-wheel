@@ -6,10 +6,12 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.roborazzi)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
 }
 
-// Config comes from -P gradle properties, then android/local.properties (gitignored), then
-// environment variables. Missing values build fine; the app then explains what is missing.
+// Config (DEMO, release signing) comes from -P gradle properties, then android/local.properties
+// (gitignored), then environment variables.
 val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -27,8 +29,6 @@ val prepareRobolectricSdk = tasks.register<Copy>("prepareRobolectricSdk") {
     into(robolectricDepsDir)
 }
 
-fun quoted(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-
 android {
     namespace = "com.lifewheel.app"
     compileSdk = 35
@@ -40,9 +40,6 @@ android {
         versionCode = 1
         versionName = "1.0"
 
-        buildConfigField("String", "SUPABASE_URL", quoted(cfg("SUPABASE_URL")))
-        buildConfigField("String", "SUPABASE_ANON_KEY", quoted(cfg("SUPABASE_ANON_KEY")))
-        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", quoted(cfg("GOOGLE_WEB_CLIENT_ID")))
         buildConfigField("boolean", "DEMO", cfg("DEMO").equals("true", ignoreCase = true).toString())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -94,6 +91,11 @@ android {
     }
 }
 
+// Room schema history, checked in so future versions can write and test migrations.
+room {
+    schemaDirectory("$projectDir/schemas")
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
@@ -118,11 +120,9 @@ dependencies {
 
     implementation(libs.kotlinx.serialization.json)
 
-    implementation(platform(libs.supabase.bom))
-    implementation(libs.supabase.auth)
-    implementation(libs.supabase.postgrest)
-    implementation(libs.supabase.compose.auth)
-    implementation(libs.ktor.client.android)
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
 
     robolectricSdk(libs.robolectric.android.all)
 

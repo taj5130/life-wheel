@@ -3,94 +3,107 @@ package com.lifewheel.app.data
 import com.lifewheel.app.scoring.Area
 import com.lifewheel.app.scoring.CheckIn
 import com.lifewheel.app.scoring.Item
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import java.time.Instant
+import com.lifewheel.app.backup.AreaRecord
+import com.lifewheel.app.backup.CheckInRecord
+import com.lifewheel.app.backup.ItemRecord
+import com.lifewheel.app.backup.LibraryData
+import com.lifewheel.app.backup.nowTimestamp
 import java.util.UUID
 
-/** In-memory data for the DEMO build flag and the screenshot tests. Nothing leaves the device. */
-class DemoRepository(seed: Snapshot = DemoData.snapshot()) : LifeWheelRepository {
+/** In-memory data for the DEMO build flag and tests. Same behaviour as [RoomRepository]; nothing is stored. */
+class DemoRepository(seed: LibraryData = DemoData.library(), private val now: () -> String = ::nowTimestamp) : LifeWheelRepository {
+    constructor(seed: Snapshot) : this(DemoData.records(seed))
+
     private val lock = Any()
     private val areas = seed.areas.toMutableList()
     private val checkIns = seed.checkIns.toMutableList()
+    private var lastExport: String? = null
 
-    override suspend fun load(): Snapshot = synchronized(lock) { Snapshot(areas.toList(), checkIns.toList()) }
+    override suspend fun exportData(): LibraryData = synchronized(lock) { LibraryData(areas.toList(), checkIns.toList()) }
 
     override suspend fun saveCheckIn(id: String?, date: String, reflection: String, items: List<SaveItem>): String =
         synchronized(lock) {
-            val map = items.associate { it.areaId to Item(it.score?.toDouble(), it.importance, it.note?.trim()?.ifEmpty { null }) }
+            val t = now()
+            val rows = items.map { ItemRecord(it.areaId, it.score, it.importance, it.note) }
             if (id == null) {
-                val newId = UUID.randomUUID().toString()
-                checkIns += CheckIn(newId, date, Instant.now().toString(), reflection, map)
-                newId
+                val c = CheckInRecord(UUID.randomUUID().toString(), date, reflection, t, t, rows)
+                checkIns += c
+                c.id
             } else {
                 val i = checkIns.indexOfFirst { it.id == id }
-                require(i >= 0) { "check-in not found" }
-                checkIns[i] = checkIns[i].copy(date = date, reflection = reflection, items = map)
+                require(i >= 0) { "That check-in no longer exists." }
+                checkIns[i] = checkIns[i].copy(date = date, reflection = reflection, updatedAt = t, items = rows)
                 id
             }
         }
 
-    override suspend fun deleteCheckIn(id: String) {
-        synchronized(lock) { checkIns.removeAll { it.id == id } }
+    override suspend fun deleteCheckIn(id: String): CheckInRecord? = synchronized(lock) {
+        val i = checkIns.indexOfFirst { it.id == id }
+        if (i < 0) null else checkIns.removeAt(i)
+    }
+
+    override suspend fun restoreCheckIn(record: CheckInRecord) {
+        synchronized(lock) {
+            checkIns.removeAll { it.id == record.id }
+            checkIns += record
+        }
     }
 
     override suspend fun addArea(name: String, parentId: String?, sortOrder: Int, defaultImportance: Int): Area =
         synchronized(lock) {
-            val a = Area(UUID.randomUUID().toString(), parentId, name.trim(), sortOrder, defaultImportance)
+            val t = now()
+            val a = AreaRecord(UUID.randomUUID().toString(), parentId, name.trim(), sortOrder, defaultImportance, null, t, t)
             areas += a
-            a
+            a.toArea()
         }
 
     override suspend fun renameArea(id: String, name: String) {
-        synchronized(lock) { areas.replaceAll { if (it.id == id) it.copy(name = name.trim()) else it } }
+        synchronized(lock) { areas.replaceAll { if (it.id == id) it.copy(name = name.trim(), updatedAt = now()) else it } }
     }
 
     override suspend fun setSortOrders(orders: Map<String, Int>) {
-        synchronized(lock) { areas.replaceAll { a -> orders[a.id]?.let { a.copy(sortOrder = it) } ?: a } }
+        synchronized(lock) { areas.replaceAll { a -> orders[a.id]?.let { a.copy(sortOrder = it, updatedAt = now()) } ?: a } }
     }
 
-    override suspend fun setAreaArchived(id: String, archived: Boolean) {
+    override suspend fun archiveArea(id: String): List<String> = synchronized(lock) {
+        val branch = mutableSetOf(id)
+        var grew = true
+        while (grew) {
+            grew = false
+            for (a in areas) if (a.parentId in branch && branch.add(a.id)) grew = true
+        }
+        val t = now()
+        val changed = areas.filter { it.id in branch && it.archivedAt == null }.map { it.id }
+        areas.replaceAll { if (it.id in changed) it.copy(archivedAt = t, updatedAt = t) else it }
+        changed
+    }
+
+    override suspend fun unarchiveAreas(ids: List<String>) {
         synchronized(lock) {
-            val branch = mutableSetOf(id)
-            var grew = true
-            while (grew) {
-                grew = false
-                for (a in areas) if (a.parentId in branch && branch.add(a.id)) grew = true
-            }
-            areas.replaceAll { if (it.id in branch) it.copy(archived = archived) else it }
+            val t = now()
+            areas.replaceAll { if (it.id in ids) it.copy(archivedAt = null, updatedAt = t) else it }
         }
     }
-}
 
-class DemoAuth(signedIn: Boolean = true) : AuthGateway {
-    private val _state = MutableStateFlow<AuthState>(if (signedIn) DEMO_USER else AuthState.SignedOut)
-    override val state: StateFlow<AuthState> = _state.asStateFlow()
-    private val _recovery = MutableStateFlow(false)
-    override val recovery: StateFlow<Boolean> = _recovery.asStateFlow()
-    override val configured: Boolean = true
-
-    override suspend fun signInWithPassword(email: String, password: String) { _state.value = AuthState.SignedIn(email, "email") }
-    override suspend fun signUp(email: String, password: String): SignUpResult {
-        _state.value = AuthState.SignedIn(email, "email")
-        return SignUpResult.SignedIn
+    override suspend fun replaceAll(data: LibraryData) {
+        synchronized(lock) {
+            areas.clear(); areas += data.areas
+            checkIns.clear(); checkIns += data.checkIns
+        }
     }
-    override suspend fun sendEmailCode(email: String) {}
-    override suspend fun verifyEmailCode(email: String, code: String) {
-        if (code.length != 6) throw IllegalArgumentException("That code is wrong or has expired.")
-        _state.value = AuthState.SignedIn(email, "email")
-    }
-    override suspend fun sendPasswordReset(email: String) {}
-    override suspend fun updatePassword(password: String) { _recovery.value = false }
-    override suspend fun signInWithApple() { _state.value = AuthState.SignedIn("demo@privaterelay.appleid.com", "apple") }
-    fun signInWithGoogle() { _state.value = AuthState.SignedIn("demo@gmail.com", "google") }
-    override suspend fun signOut() { _state.value = AuthState.SignedOut }
-    override suspend fun deleteAccount() { _state.value = AuthState.SignedOut }
-    override fun clearRecovery() { _recovery.value = false }
 
-    companion object {
-        val DEMO_USER = AuthState.SignedIn("demo@lifewheel.app", "demo")
+    override suspend fun eraseAll() {
+        synchronized(lock) {
+            areas.clear()
+            checkIns.clear()
+            lastExport = null
+        }
+    }
+
+    override suspend fun lastExportAt(): String? = synchronized(lock) { lastExport }
+
+    override suspend fun setLastExportAt(timestamp: String) {
+        synchronized(lock) { lastExport = timestamp }
     }
 }
 
@@ -165,4 +178,24 @@ object DemoData {
     )
 
     fun snapshot() = Snapshot(areas(), checkIns())
+
+    fun library(): LibraryData = records(snapshot())
+
+    /** Scoring shapes to stored records (items in area order; timestamps made up from the dates). */
+    fun records(s: Snapshot): LibraryData {
+        val t = "2026-09-01T09:00:00Z"
+        val order = s.areas.withIndex().associate { it.value.id to it.index }
+        return LibraryData(
+            areas = s.areas.map {
+                AreaRecord(it.id, it.parentId, it.name, it.sortOrder, it.defaultImportance, if (it.archived) t else null, t, t)
+            },
+            checkIns = s.checkIns.map { c ->
+                CheckInRecord(
+                    c.id, c.date, c.reflection, c.createdAt, c.createdAt,
+                    c.items.entries.sortedBy { order[it.key] ?: Int.MAX_VALUE }
+                        .map { (id, v) -> ItemRecord(id, v.score?.toInt(), v.importance, v.note) },
+                )
+            },
+        )
+    }
 }
