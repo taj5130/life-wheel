@@ -1,36 +1,18 @@
-import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { IconAreas, IconCheck, IconHistory, IconWheel } from './components/Icons';
 import { DEMO } from './lib/config';
-import { AccountScreen } from './screens/Account';
 import { AreasScreen } from './screens/Areas';
-import { AuthCallback } from './screens/AuthCallback';
 import { CheckInScreen } from './screens/CheckIn';
+import { DataScreen } from './screens/Data';
 import { HistoryScreen } from './screens/History';
-import { ResetPassword } from './screens/ResetPassword';
-import { SignIn } from './screens/SignIn';
 import { WheelScreen } from './screens/Wheel';
 import { AppProvider, useApp } from './state/app';
-import { useAuth } from './state/auth';
 
 export function App() {
-  const auth = useAuth();
-  const loc = useLocation();
-  if (loc.pathname === '/auth/callback') return <AuthCallback />;
-  if (loc.pathname === '/reset') return <ResetPassword />;
-  if (!auth.ready) return <Splash />;
-  if (!auth.user) return <SignIn />;
   return (
     <AppProvider>
       <Shell />
     </AppProvider>
-  );
-}
-
-function Splash() {
-  return (
-    <main className="splash" aria-busy="true">
-      <p>Loading…</p>
-    </main>
   );
 }
 
@@ -77,12 +59,15 @@ function Shell() {
       <main id="main" className="main" tabIndex={-1}>
         {app.loading ? (
           <p className="loading" aria-busy="true">
-            Loading your check-ins…
+            Loading…
           </p>
         ) : app.error ? (
           <div className="panel error-panel" role="alert">
             <h2>Could not load your data</h2>
             <p className="hint">{app.error}</p>
+            <p className="hint">
+              Life Wheel keeps your data in this browser. Some private windows and strict privacy settings block that storage.
+            </p>
             <button type="button" className="pri" onClick={() => void app.reload()}>
               Try again
             </button>
@@ -94,7 +79,7 @@ function Shell() {
             <Route path="/history" element={<HistoryScreen />} />
             <Route path="/history/:id" element={<HistoryScreen />} />
             <Route path="/areas" element={<AreasScreen />} />
-            <Route path="/account" element={<AccountScreen />} />
+            <Route path="/data" element={<DataScreen />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         )}

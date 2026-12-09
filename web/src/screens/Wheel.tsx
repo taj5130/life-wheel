@@ -1,6 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { Crumbs } from '../components/Crumbs';
-import { IconPerson } from '../components/Icons';
+import { IconData } from '../components/Icons';
 import { Wheel } from '../components/Wheel';
 import { daysBetween, fmtChange, fmtDate, fmtOverall, fmtScore, r1, today } from '../lib/format';
 import { focus, importance, insights, liveKids, overall, score, type FocusRow, type Tree } from '../lib/scoring';
@@ -41,8 +41,8 @@ export function WheelScreen() {
           <span>{days === 1 ? 'day' : 'days'} since last check-in</span>
         </div>
       </div>
-      <Link to="/account" className="icon-btn" aria-label="Account">
-        <IconPerson />
+      <Link to="/data" className="icon-btn" aria-label="Data: export, import, erase" title="Data">
+        <IconData />
       </Link>
     </div>
   );

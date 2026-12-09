@@ -42,3 +42,15 @@ export const newId = (): string =>
         const r = (Math.random() * 16) | 0;
         return (c === 'x' ? r : (r & 3) | 8).toString(16);
       });
+
+/** A UTC timestamp shown in local time, e.g. "Dec 9, 2026, 6:30 PM". Unparseable input is shown as is. */
+export function fmtDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+/** The local calendar date of a UTC timestamp, e.g. "Dec 9, 2026". */
+export function fmtLocalDate(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : fmtDate(ymd(d));
+}

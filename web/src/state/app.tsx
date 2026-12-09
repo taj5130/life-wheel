@@ -1,12 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DemoStore } from '../data/demoStore';
 import type { DataStore, SaveItem } from '../data/store';
-import { SupabaseStore } from '../data/supabaseStore';
-import { DEMO, supabase } from '../lib/config';
+import { IdbStore } from '../data/idbStore';
+import { DEMO } from '../lib/config';
 import { today } from '../lib/format';
 import { buildTree, importance, inherited, sortCheckIns, type Tree } from '../lib/scoring';
 import type { Area, CheckIn, CheckInItem } from '../lib/types';
-import { useAuth } from './auth';
 
 export interface Draft {
   editingId: string | null;
@@ -21,6 +20,8 @@ interface AppState {
   loading: boolean;
   error: string | null;
   allAreas: Area[];
+  /** When this device last exported a file (ISO), or null. */
+  lastExportAt: string | null;
   tree: Tree;
   checkIns: CheckIn[];
   latest: CheckIn | null;
@@ -31,6 +32,8 @@ interface AppState {
   viewId: string | null;
   setViewId: (id: string | null) => void;
   rootId: string | null;
+  /** Clears the draft, the viewed check-in and the wheel level (after import or erase). */
+  resetView: () => void;
   setRootId: (id: string | null) => void;
   draft: Draft | null;
   setDraft: (fn: (d: Draft) => Draft) => void;
@@ -42,21 +45,20 @@ interface AppState {
 
 const Ctx = createContext<AppState | null>(null);
 
-let demoStore: DemoStore | null = null;
-function makeStore(): DataStore {
-  if (DEMO) return (demoStore ??= new DemoStore());
-  if (!supabase) throw new Error('Supabase is not configured');
-  return new SupabaseStore(supabase);
-}
+let shared: DataStore | null = null;
+const makeStore = (): DataStore => (shared ??= DEMO ? new DemoStore() : new IdbStore());
+
+/** Tells other tabs of this app that the data changed, so they reload. */
+const channel = !DEMO && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('life-wheel-data') : null;
 
 const clampScore = (v: number) => Math.max(0, Math.min(10, Math.round(v)));
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const auth = useAuth();
   const store = useMemo(makeStore, []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [allAreas, setAreas] = useState<Area[]>([]);
+  const [lastExportAt, setLastExportAt] = useState<string | null>(null);
   const [checkIns, setCheckIns] = useState<CheckIn[]>([]);
   const [viewId, setViewId] = useState<string | null>(null);
   const [rootId, setRootIdRaw] = useState<string | null>(null);
@@ -70,6 +72,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (seq !== loadSeq.current) return;
       setAreas(snap.areas);
       setCheckIns(sortCheckIns(snap.checkIns));
+      setLastExportAt(snap.lastExportAt);
       setError(null);
     } catch (e) {
       if (seq === loadSeq.current) setError(e instanceof Error ? e.message : String(e));
@@ -78,26 +81,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [store]);
 
-  // Initial load, and a fresh demo seed after a demo "sign out".
   useEffect(() => {
-    if (DEMO && demoStore && auth.userKey !== 'demo-0') demoStore.reset();
-    setDraftRaw(null);
-    setViewId(null);
-    setRootIdRaw(null);
-    setLoading(true);
     void reload();
-  }, [auth.userKey, reload]);
+    if (!channel) return;
+    const onMsg = () => void reload();
+    channel.addEventListener('message', onMsg);
+    return () => channel.removeEventListener('message', onMsg);
+  }, [reload]);
 
   const mutate = useCallback(
     async <T,>(fn: (s: DataStore) => Promise<T>): Promise<T> => {
       try {
         return await fn(store);
       } finally {
+        channel?.postMessage('changed');
         await reload();
       }
     },
     [store, reload],
   );
+
+  const resetView = useCallback(() => {
+    setDraftRaw(null);
+    setViewId(null);
+    setRootIdRaw(null);
+  }, []);
 
   const tree = useMemo(() => buildTree(allAreas), [allAreas]);
   const latest = checkIns.length ? checkIns[checkIns.length - 1] : null;
@@ -205,6 +213,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     loading,
     error,
     allAreas,
+    lastExportAt,
     tree,
     checkIns,
     latest,
@@ -214,6 +223,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     viewId,
     setViewId,
     rootId,
+    resetView,
     setRootId,
     draft,
     setDraft,

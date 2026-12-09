@@ -13,7 +13,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.120.0",
+    "@fontsource/inter": "5.3.1",
+    "@fontsource/sora": "5.3.1",
+    "idb": "8.0.4",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-router-dom": "6.30.6"
@@ -23,6 +25,7 @@
     "@types/react": "18.3.32",
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "4.7.0",
+    "fake-indexeddb": "6.2.9",
     "typescript": "5.9.3",
     "vite": "6.4.6",
     "vitest": "3.2.7"

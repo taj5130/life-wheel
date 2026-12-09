@@ -64,14 +64,12 @@ export function AreasScreen() {
   async function remove(a: Area) {
     setConfirm(null);
     const n = descendants(tree, a).length;
-    const ok = await run(async () => {
-      await app.mutate(s => s.setAreaArchived(a.id, true));
-      return true;
-    }, 'Could not remove the area. Try again.');
-    if (!ok) return;
+    const ids = await run(() => app.mutate(s => s.archiveArea(a.id)), 'Could not remove the area. Try again.');
+    if (!ids) return;
     toast(`${a.name} removed${n ? ` with ${plural(n, 'sub-area')}` : ''}`, async () => {
       try {
-        await app.mutate(s => s.setAreaArchived(a.id, false));
+        // Clears archivedAt on exactly the set it was set on.
+        await app.mutate(s => s.unarchiveAreas(ids));
       } catch {
         toast('Could not bring it back. Try again.');
       }

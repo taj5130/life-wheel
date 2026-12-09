@@ -1,6 +1,7 @@
 # Life Wheel: web app
 
-React 18 + TypeScript (strict) + Vite. Talks to Supabase with `@supabase/supabase-js` v2 (PKCE).
+React 18 + TypeScript (strict) + Vite. Local-first: no account, no server, no network calls. Data lives in
+this browser's IndexedDB (via the small [`idb`](https://github.com/jakearchibald/idb) wrapper).
 Follows [`../spec/SPEC.md`](../spec/SPEC.md); scoring is a port of
 [`../spec/reference/scoring.mjs`](../spec/reference/scoring.mjs) in `src/lib/scoring.ts`.
 
@@ -11,70 +12,71 @@ Node 20+ (tested with Node 22).
 ```bash
 cd web
 npm install
-cp .env.example .env    # then fill in the two values
 ```
 
-| Variable | Where it comes from |
-|---|---|
-| `VITE_SUPABASE_URL` | Supabase → Project Settings → API → Project URL |
-| `VITE_SUPABASE_ANON_KEY` | Same page, **anon public** key (never the `service_role` key) |
-| `VITE_DEMO` | `1` to skip sign-in and use in-memory sample data (nothing is saved) |
-
-`.env` is git-ignored. Set up the database and auth first: [`../supabase/SETUP.md`](../supabase/SETUP.md).
+No configuration. `VITE_DEMO=1` (set by the `*:demo` scripts) swaps the browser storage for in-memory sample data.
 
 ## Run
 
 ```bash
-npm run dev         # http://localhost:5173, needs .env
-npm run dev:demo    # demo mode: sample data, no Supabase needed, "Demo data" badge in the top bar
+npm run dev         # http://localhost:5173, data saved in this browser
+npm run dev:demo    # demo mode: sample data, nothing is saved, "Demo data" badge in the top bar
 ```
 
-Without `.env` (and without demo mode) the app shows the sign-in screen with a note that it is not connected.
+## Your data
+
+- Stored in IndexedDB (database `life-wheel`, stores `areas`, `checkIns`, `meta`) for the site's origin only.
+  Another browser, profile or origin (e.g. `localhost:5173` vs `localhost:4173`) has its own separate data.
+- The app asks the browser to keep the data persistent (`navigator.storage.persist()`) after the first write;
+  without that, a browser may evict site data under heavy storage pressure. Clearing site data deletes it.
+- **Data** screen (icon in the Wheel header, route `/data`): export, import, erase, app version.
+  - Export downloads `life-wheel-YYYY-MM-DD.json` in the shared format ([`../spec/export-format.md`](../spec/export-format.md)).
+  - Import validates the file (exact messages from the spec), asks "Replace everything on this device with N areas and
+    M check-ins from …?", then replaces all data in one IndexedDB transaction. Invalid files change nothing.
+  - Erase asks you to type ERASE.
+- Several open tabs stay in step: each change is announced on a `BroadcastChannel` and other tabs reload.
+- Production builds carry a Content-Security-Policy with `connect-src 'none'`, so the page cannot make network
+  requests. Fonts (Sora, Inter) are bundled from `@fontsource`, not loaded from Google Fonts.
 
 ## Test, typecheck, build
 
 ```bash
 npm run typecheck   # tsc --noEmit, strict
-npm test            # Vitest: checks src/lib/scoring.ts against ../spec/scoring-cases.json (read in place)
+npm test            # Vitest, see below
 npm run build       # typecheck + production build into dist/
 npm run build:demo  # same, in demo mode (useful for a public preview)
 npm run preview     # serve dist/ locally
 ```
 
+Tests (`test/`):
+
+- `scoring.test.ts`: `src/lib/scoring.ts` against `../spec/scoring-cases.json` (read in place).
+- `exportFormat.test.ts`: imports `../spec/export-example.json` in place (14 areas, 4 check-ins, overall scores
+  5.41, 5.63, 5.84, 5.85), export → import → export is lossless, and every validation rule gives its exact message.
+- `idbStore.test.ts`: the IndexedDB store on `fake-indexeddb` (save/edit, delete + undo restores the same record,
+  archive + undo, import, erase, persistence across connections).
+
 ## Structure
 
 ```
 src/
-  lib/        types.ts (shared shapes), scoring.ts (spec section 3), format.ts (dates, display), config.ts (env, Supabase client)
-  data/       store.ts (DataStore interface + starter areas), supabaseStore.ts, demoStore.ts
-  state/      auth.tsx (session), app.tsx (data, draft check-in, viewed check-in, wheel level), toast.tsx
+  lib/        types.ts (shapes and stored records), scoring.ts (spec section 3), records.ts (record helpers),
+              exportFormat.ts (export file v1: build, validate, parse), format.ts (dates, display), config.ts
+  data/       store.ts (DataStore interface), idbStore.ts (IndexedDB), demoStore.ts (in-memory sample data)
+  state/      app.tsx (data, draft check-in, viewed check-in, wheel level), toast.tsx
   components/ Wheel.tsx (spec section 5), TrendChart.tsx, Crumbs, Importance, Confirm, icons
-  screens/    SignIn, AuthCallback (/auth/callback), ResetPassword (/reset), Wheel, CheckIn, History, Areas, Account
-test/scoring.test.ts
+  screens/    Wheel, CheckIn, History, Areas, Data
+test/
 ```
 
-Routes: `/` Wheel, `/check-in`, `/history` (`?view=trends` for Trends), `/history/:id`, `/areas`, `/account`,
-`/auth/callback`, `/reset`. Signed out, every app route shows sign-in.
-
-## Auth
-
-- Email + password: sign in, create account (shows "Check your email to confirm" when Supabase requires
-  confirmation), forgot password (`resetPasswordForEmail`, redirect to `<site>/reset`).
-- Email code: `signInWithOtp({ shouldCreateUser: true })`, then `verifyOtp({ type: 'email' })`. The Magic Link
-  email template must contain `{{ .Token }}` (see SETUP.md).
-- Google and Apple: `signInWithOAuth` with `redirectTo: <site>/auth/callback`.
-- The client uses `flowType: 'pkce'` and `detectSessionInUrl: true`, so `/auth/callback` and `/reset` exchange the
-  `?code=` themselves. PKCE links only work in the same browser that asked for them; the screens say so if not.
-- Sessions persist in localStorage.
+Routes: `/` Wheel, `/check-in`, `/history` (`?view=trends` for Trends), `/history/:id`, `/areas`, `/data`.
 
 ## Deploy
 
-Any static host works. Build with `npm run build` and publish `dist/`.
+Any static host works. Build with `npm run build` and publish `dist/`. The host only serves files; it never sees
+anyone's data.
 
 - The app uses client-side routes, so the host must serve `index.html` for unknown paths (SPA fallback).
   `public/_redirects` does this for Netlify and Cloudflare Pages; on Vercel add a rewrite of `/(.*)` to
   `/index.html`; on GitHub Pages copy `index.html` to `404.html`.
-- Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in the host's build environment (they are baked in at build time).
-- In Supabase → Authentication → URL Configuration set **Site URL** to the deployed origin and add
-  `https://<your site>/auth/callback` and `https://<your site>/reset` to **Redirect URLs**
-  (plus `http://localhost:5173/**` for development), as in [`../supabase/SETUP.md`](../supabase/SETUP.md).
+- Data is tied to the origin: moving the app to a new domain starts empty there. Export on the old one, import on the new.

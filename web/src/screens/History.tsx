@@ -84,20 +84,13 @@ function Detail({ c }: { c: CheckIn }) {
     setAsk(false);
     const copy = c;
     try {
-      await app.mutate(s => s.deleteCheckIn(copy.id));
+      const rec = await app.mutate(s => s.deleteCheckIn(copy.id));
       nav('/history');
       toast(`Check-in from ${fmtDate(copy.date)} deleted`, async () => {
+        if (!rec) return;
         try {
-          await app.mutate(s =>
-            s.saveCheckIn({
-              id: null,
-              date: copy.date,
-              reflection: copy.reflection,
-              items: Object.entries(copy.items)
-                .filter(([aid]) => app.allAreas.some(a => a.id === aid))
-                .map(([areaId, it]) => ({ areaId, ...it })),
-            }),
-          );
+          // Puts back the same record: same id, createdAt and items (spec section 2).
+          await app.mutate(s => s.restoreCheckIn(rec));
         } catch {
           toast('Could not restore it. Try again.');
         }

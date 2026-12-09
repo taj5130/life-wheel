@@ -24,10 +24,10 @@ export const IconAreas = () => (
     <path d="M5 5h6M5 12h6M5 19h6M14 5h5M14 12h5M14 19h5" />
   </svg>
 );
-export const IconPerson = () => (
+export const IconData = () => (
   <svg {...base}>
-    <circle cx="12" cy="8.5" r="3.8" />
-    <path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4" />
+    <ellipse cx="12" cy="6" rx="7.5" ry="2.8" />
+    <path d="M4.5 6v12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V6M4.5 12c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8" />
   </svg>
 );
 export const IconChevron = ({ open }: { open: boolean }) => (
