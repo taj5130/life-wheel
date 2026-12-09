@@ -1,0 +1,503 @@
+{
+  "format": "life-wheel",
+  "version": 1,
+  "exportedAt": "2026-12-09T18:30:00Z",
+  "areas": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "parentId": null,
+      "name": "Health & body",
+      "sortOrder": 0,
+      "defaultImportance": 5,
+      "archivedAt": null,
+      "createdAt": "2026-08-30T09:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "parentId": "00000000-0000-4000-8000-000000000001",
+      "name": "Sleep",
+      "sortOrder": 0,
+      "defaultImportance": 5,
+      "archivedAt": null,
+      "createdAt": "2026-08-30T09:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "parentId": "00000000-0000-4000-8000-000000000002",
+      "name": "Consistent bedtime",
+      "sortOrder": 0,
+      "defaultImportance": 3,
+      "archivedAt": null,
+      "createdAt": "2026-08-30T09:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "parentId": "00000000-0000-4000-8000-000000000002",
+      "name": "Sleep quality",
+      "sortOrder": 1,
+      "defaultImportance": 4,
+      "archivedAt": null,
+      "createdAt": "2026-08-30T09:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "parentId": "00000000-0000-4000-8000-000000000001",
+      "name": "Movement",
+      "sortOrder": 1,
+      "defaultImportance": 4,
+      "archivedAt": null,
+      "createdAt": "2026-08-30T09:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000006",
+      "parentId": "00000000-0000-4000-8000-000000000001",
+      "name": "Food",
+      "sortOrder": 2,
+      "defaultImportance": 3,
+      "archivedAt": null,
+      "createdAt": "2026-08-30T09:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "parentId": null,
+      "name": "Work & career",
+      "sortOrder": 1,
+      "defaultImportance": 4,
+      "archivedAt": null,
+      "createdAt": "2026-08-30T09:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000008",
+      "parentId": null,
+      "name": "Money",
+      "sortOrder": 2,
+      "defaultImportance": 3,
+      "archivedAt": null,
+      "createdAt": "2026-08-30T09:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "parentId": null,
+      "name": "Partner & love",
+      "sortOrder": 3,
+      "defaultImportance": 4,
+      "archivedAt": null,
+      "createdAt": "2026-08-30T09:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000010",
+      "parentId": null,
+      "name": "Family & friends",
+      "sortOrder": 4,
+      "defaultImportance": 4,
+      "archivedAt": null,
+      "createdAt": "2026-08-30T09:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000011",
+      "parentId": null,
+      "name": "Fun & play",
+      "sortOrder": 5,
+      "defaultImportance": 2,
+      "archivedAt": null,
+      "createdAt": "2026-08-30T09:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000012",
+      "parentId": null,
+      "name": "Growth & learning",
+      "sortOrder": 6,
+      "defaultImportance": 3,
+      "archivedAt": null,
+      "createdAt": "2026-08-30T09:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000013",
+      "parentId": null,
+      "name": "Home & surroundings",
+      "sortOrder": 7,
+      "defaultImportance": 2,
+      "archivedAt": null,
+      "createdAt": "2026-08-30T09:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000014",
+      "parentId": null,
+      "name": "Side project",
+      "sortOrder": 8,
+      "defaultImportance": 3,
+      "archivedAt": "2026-10-01T08:00:00Z",
+      "createdAt": "2026-08-30T09:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z"
+    }
+  ],
+  "checkIns": [
+    {
+      "id": "00000000-0000-4000-8000-000000000100",
+      "date": "2026-09-10",
+      "reflection": "Busy quarter. Sleep is the first thing to go.",
+      "createdAt": "2026-09-10T20:00:00Z",
+      "updatedAt": "2026-09-10T20:00:00Z",
+      "items": [
+        {
+          "areaId": "00000000-0000-4000-8000-000000000001",
+          "score": null,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000002",
+          "score": null,
+          "importance": 5,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000003",
+          "score": 3,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000004",
+          "score": 5,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000005",
+          "score": 5,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000006",
+          "score": 6,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000007",
+          "score": 6,
+          "importance": 5,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000008",
+          "score": 4,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000009",
+          "score": 6,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000010",
+          "score": 7,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000011",
+          "score": 3,
+          "importance": 2,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000012",
+          "score": 5,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000013",
+          "score": 6,
+          "importance": 2,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000014",
+          "score": 6,
+          "importance": 3,
+          "note": null
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000101",
+      "date": "2026-10-15",
+      "reflection": "Started walking at lunch. Haven't called my brother in weeks.",
+      "createdAt": "2026-10-15T20:00:00Z",
+      "updatedAt": "2026-10-15T20:00:00Z",
+      "items": [
+        {
+          "areaId": "00000000-0000-4000-8000-000000000001",
+          "score": null,
+          "importance": 5,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000002",
+          "score": null,
+          "importance": 5,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000003",
+          "score": 4,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000004",
+          "score": 5,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000005",
+          "score": 6,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000006",
+          "score": 6,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000007",
+          "score": 6,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000008",
+          "score": 5,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000009",
+          "score": 5,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000010",
+          "score": 7,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000011",
+          "score": 4,
+          "importance": 2,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000012",
+          "score": 6,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000013",
+          "score": 6,
+          "importance": 2,
+          "note": null
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000102",
+      "date": "2026-11-12",
+      "reflection": "Better month. Money still tight.",
+      "createdAt": "2026-11-12T20:00:00Z",
+      "updatedAt": "2026-11-12T20:00:00Z",
+      "items": [
+        {
+          "areaId": "00000000-0000-4000-8000-000000000001",
+          "score": null,
+          "importance": 5,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000002",
+          "score": null,
+          "importance": 5,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000003",
+          "score": 4,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000004",
+          "score": 6,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000005",
+          "score": 7,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000006",
+          "score": 5,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000007",
+          "score": 7,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000008",
+          "score": 5,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000009",
+          "score": 5,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000010",
+          "score": 6,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000011",
+          "score": 5,
+          "importance": 2,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000012",
+          "score": 6,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000013",
+          "score": 7,
+          "importance": 2,
+          "note": null
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000103",
+      "date": "2026-12-03",
+      "reflection": "Work feels good, but we barely talk at dinner. That's the one.",
+      "createdAt": "2026-12-03T20:00:00Z",
+      "updatedAt": "2026-12-03T20:00:00Z",
+      "items": [
+        {
+          "areaId": "00000000-0000-4000-8000-000000000001",
+          "score": null,
+          "importance": 5,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000002",
+          "score": null,
+          "importance": 5,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000003",
+          "score": 3,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000004",
+          "score": 6,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000005",
+          "score": 7,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000006",
+          "score": 6,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000007",
+          "score": 6,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000008",
+          "score": 6,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000009",
+          "score": 4,
+          "importance": 5,
+          "note": "Plan a proper evening out, phones away."
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000010",
+          "score": 6,
+          "importance": 4,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000011",
+          "score": 8,
+          "importance": 1,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000012",
+          "score": 7,
+          "importance": 3,
+          "note": null
+        },
+        {
+          "areaId": "00000000-0000-4000-8000-000000000013",
+          "score": 7,
+          "importance": 2,
+          "note": null
+        }
+      ]
+    }
+  ]
+}

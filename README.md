@@ -8,13 +8,20 @@ Areas nest as deep as you like; a parent's score is the importance-weighted aver
 | `web/` | Web app | React + TypeScript + Vite |
 | `ios/` | iPhone app | Swift + SwiftUI |
 | `android/` | Android app | Kotlin + Jetpack Compose |
-| `supabase/` | Database schema, security rules, setup guide | Postgres + Supabase Auth |
 | `spec/` | Shared spec, reference scoring and test cases every app must pass | |
+
+## Your data stays on your device
+
+No account and no server. iOS stores data with SwiftData and can sync it through your own iCloud;
+Android stores it locally and includes it in Android backups; the web app keeps it in the browser.
+Export / Import moves everything between devices and platforms as one JSON file
+([`spec/export-format.md`](spec/export-format.md)).
+
+A version with Supabase sign-in and a shared database is kept on the `supabase-backend` branch.
 
 ## Getting started
 
-1. Set up Supabase: [`supabase/SETUP.md`](supabase/SETUP.md).
-2. Run an app: see [`web/README.md`](web/README.md), [`ios/README.md`](ios/README.md), [`android/README.md`](android/README.md).
+Run an app: see [`web/README.md`](web/README.md), [`ios/README.md`](ios/README.md), [`android/README.md`](android/README.md).
 
 ## One set of rules, three apps
 

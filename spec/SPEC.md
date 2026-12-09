@@ -15,33 +15,48 @@ Areas form a tree of any depth. A parent's score is the importance-weighted aver
 children. The app ranks where to focus by **importance × (10 − score)** and shows how score and
 importance change over time.
 
-## 2. Data (Supabase)
+## 2. Data (on the device)
 
-Schema: `supabase/migrations/20261209000000_init.sql`. Row level security: each user sees only
-their own rows. Tests: `supabase/tests` (`npm test`).
+There is no account, sign-in or server. Each app keeps its data on the device:
 
-| Table | Columns the apps use |
+| App | Storage | Across devices |
+|---|---|---|
+| iOS | SwiftData | Optional iCloud sync (CloudKit private database) between the person's own Apple devices |
+| Android | Room (SQLite) | Included in Android Auto Backup, so it is restored onto a new phone |
+| Web | IndexedDB | None |
+
+Moving data between platforms, or keeping a backup, is done with **Export / Import** of one JSON file
+(section 2.1).
+
+Stored records (each app's own schema, same fields):
+
+| Record | Fields |
 |---|---|
-| `areas` | `id`, `parent_id` (null = top level), `name`, `sort_order`, `default_importance` (0–5), `archived_at` |
-| `check_ins` | `id`, `check_date` (date), `reflection`, `created_at` |
-| `check_in_items` | `check_in_id`, `area_id`, `score` (0–10 or null), `importance` (0–5), `note` |
+| Area | `id` (UUID string), `parentId` (null = top level), `name` (1–60 chars, trimmed), `sortOrder`, `defaultImportance` (0–5), `archivedAt` (null = active), `createdAt`, `updatedAt` |
+| CheckIn | `id`, `date` ("YYYY-MM-DD"), `reflection` (≤ 5000 chars), `createdAt`, `updatedAt`, `items` |
+| CheckIn item | `areaId`, `score` (0–10 or null), `importance` (0–5), `note` (≤ 1000 chars or null) |
 
-Never send `user_id`: the database fills it from the session.
+Operations (each one atomic):
 
-Calls:
+- **Save check-in** (new or edited): store one item per **active** area: `score` only for bottom-level
+  areas (null for parents), `importance` for all, `note` only for top-level areas (null otherwise).
+  Editing replaces the check-in's date, reflection and items; it keeps `id` and `createdAt`.
+- **Delete check-in.** Undo restores the same record, with the same `id` and `createdAt`.
+- **Add area** `{name, parentId, sortOrder = max sibling + 1, defaultImportance: 3}`. **Rename.**
+  **Reorder**: swap `sortOrder` with the neighbouring sibling. Reject a parent that would create a cycle.
+- **Remove area**: set `archivedAt` on the area and its whole subtree. Undo clears it on the same set.
+  Archived areas are hidden everywhere but keep their history.
+- **Erase all data** (from the Data screen, confirmed by typing ERASE).
 
-- Load: `select` all `areas` (including archived, filter in the app) and all `check_ins` with
-  `check_in_items` embedded (`check_ins?select=*,check_in_items(*)`), ordered by `check_date, created_at`.
-- Save a check-in (new or edited): `rpc('save_check_in', {p_id, p_date, p_reflection, p_items})`
-  where `p_items` is `[{area_id, score, importance, note}]`. Send one item per **active** area:
-  `score` only for bottom-level areas (null for parents), `importance` for all,
-  `note` only for top-level areas (null otherwise). Returns the check-in id.
-- Delete a check-in: `delete from check_ins where id = …` (items cascade).
-- Add area: insert `{name, parent_id, sort_order, default_importance: 3}`. `sort_order` = max sibling + 1.
-- Rename: update `name`. Reorder: update `sort_order` of the two swapped siblings.
-- Remove area: `rpc('set_area_archived', {p_id, p_archived: true})` archives the whole branch.
-  Undo calls it again with `false`. Archived areas are hidden everywhere but keep their history.
-- Delete account: `rpc('delete_my_account')`, then sign out. Required by the App Store.
+### 2.1 Export file
+
+Format: `spec/export-format.md`, example `spec/export-example.json`. Every app must import that
+example, and must import its own export back with no loss (test both).
+
+- **Export** writes `life-wheel-YYYY-MM-DD.json` (local date) through the platform's save/share sheet.
+- **Import** reads a file, validates it, shows "Replace everything on this device with N areas and
+  M check-ins from <exportedAt>?", and on confirm replaces all stored data in one transaction.
+  Invalid files are rejected with a plain message saying what is wrong; nothing is changed.
 
 ### Shared in-memory shapes
 
@@ -93,24 +108,11 @@ Rules, in the order the reference applies them:
 ## 4. Screens
 
 Bottom tab bar with four tabs (web: a top bar with the same four, becoming a bottom bar under 700px):
-**Wheel**, **Check-in**, **History**, **Areas**. Account settings open from a person icon in the
-Wheel tab's header.
-
-### Sign in (shown when signed out)
-- App name and one line: "Rate the areas of your life and see where to focus."
-- Continue with Apple, Continue with Google (full-width buttons, platform-standard styling).
-- Divider "or use email".
-- Email field. Then two paths:
-  - **Email me a code**: sends a one-time code (`signInWithOtp`, `shouldCreateUser: true`). Next
-    screen: 6-digit code field, "Verify", "Resend code" (disabled for 60 s), "Use a different email".
-  - **Use a password**: password field, "Sign in" and "Create account". Create account shows
-    "Check your email to confirm" if Supabase requires confirmation. "Forgot password?" sends a reset
-    email; the reset link opens the app (or web `/reset`) where a new password is set.
-- Errors in plain words under the field ("That code is wrong or has expired.").
+**Wheel**, **Check-in**, **History**, **Areas**. The **Data** screen opens from an icon in the Wheel tab's header.
 
 ### Wheel (home)
 - Header: overall score (large, one decimal) with change since previous (green +, coral −),
-  "N check-ins", "N days since last check-in". Person icon → Account.
+  "N check-ins", "N days since last check-in". Icon → Data.
 - A level trail when drilled in: "All areas › Health & body › Sleep" (each part tappable).
 - The wheel (section 5), square, as large as fits. Tapping a wedge that has sub-areas drills in.
 - Under it: "Left off the wheel at importance 0: …" when relevant, and a one-line legend.
@@ -144,7 +146,7 @@ Wheel tab's header.
 - Segmented control: **Check-ins** | **Trends**.
 - Check-ins: newest first. Row: overall (large), date, reflection excerpt (2 lines). Tap → detail:
   the wheel for that check-in, its notes and reflection, "Show on wheel", "Edit", "Delete" (with
-  undo toast: re-save the deleted check-in through `save_check_in` with its old values).
+  undo toast that restores the same record).
 - Trends: one small chart per area at the current level (same level trail as Wheel, tap a card
   with sub-areas to drill in). Solid blue line = score (0–10), dashed ink line = importance × 2
   (so 5 reaches the top). x = date. Card header: name, latest "6 · importance 4".
@@ -157,10 +159,14 @@ Wheel tab's header.
 - Hint: "Importance is rated at each check-in. Add sub-areas, as deep as you like, to rate an area in
   more detail; its score becomes their importance-weighted average."
 
-### Account
-- Signed-in email, provider.
-- Change password (email accounts), Sign out, Delete account (confirm by typing DELETE; explains it
-  permanently deletes all areas and check-ins).
+### Data
+- Where data lives, in one sentence for the platform ("Stored on this iPhone and synced with iCloud." /
+  "Stored on this phone and included in Android backups." / "Stored in this browser only. Export a
+  file to keep a backup.").
+- iOS only: an "iCloud sync" switch (on by default when iCloud is available; takes effect on next launch).
+- **Export data**, **Import data** (section 2.1), with the date of the last export.
+- **Erase all data** (destructive, confirm by typing ERASE).
+- App version.
 
 ### Starter areas ("Start with suggested areas")
 Top level, with default importance: Health & body 5 (sub-areas Sleep 5, Movement 4, Food 3),
@@ -203,12 +209,8 @@ system fonts (SF Pro, Roboto) with the same size steps: 34 big number, 28 screen
 16 body, 13 small. Corner radius 14 for cards, 10 for buttons. Touch targets ≥ 44 pt / 48 dp.
 Follow the system's light/dark setting.
 
-## 7. Auth configuration (all apps)
+## 7. Privacy
 
-- Supabase URL and anon key come from config that is not committed (see each app's README).
-- Redirect URL for mobile auth: `lifewheel://auth-callback`. Web: `<site>/auth/callback` and `<site>/reset`.
-- Apple: iOS uses native Sign in with Apple (`AuthenticationServices`) and `signInWithIdToken`
-  with a hashed nonce. Android and web use Supabase's Apple OAuth flow in the browser.
-- Google: iOS and web use Supabase's Google OAuth flow (browser / `ASWebAuthenticationSession`).
-  Android uses Credential Manager (native Google sign-in) with `signInWithIdToken`.
-- Sessions persist across launches (Keychain on iOS, encrypted storage on Android, localStorage on web).
+Nothing leaves the device except through the person's own iCloud (iOS, if enabled), Android backup,
+or a file they export. No analytics, no network calls, no third-party SDKs. App Store privacy label:
+"Data Not Collected"; Play Store data safety: no data collected or shared.
