@@ -4,8 +4,8 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "dev:demo": "VITE_DEMO=1 vite",
+    "dev": "devports run life-wheel-web -- vite",
+    "dev:demo": "VITE_DEMO=1 devports run life-wheel-web-demo -- vite",
     "build": "tsc --noEmit -p . && vite build",
     "build:demo": "tsc --noEmit -p . && VITE_DEMO=1 vite build",
     "preview": "vite preview",

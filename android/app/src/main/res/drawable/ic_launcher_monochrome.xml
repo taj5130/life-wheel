@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by icon/make_icons.py; edit that, not this. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M49.56 47.59L38.49 31.60Q37.75 30.53 38.83 29.81A28.55 28.55 0 0 1 69.17 29.81Q70.25 30.53 69.51 31.60L58.44 47.59Q57.70 48.66 56.56 48.03A6.50 6.50 0 0 0 51.44 48.03Q50.30 48.66 49.56 47.59Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M58.73 47.80L65.17 39.34Q65.96 38.31 66.96 39.13A19.73 19.73 0 0 1 73.23 58.41Q72.90 59.67 71.65 59.30L61.47 56.24Q60.23 55.87 60.47 54.59A6.50 6.50 0 0 0 58.89 49.72Q57.94 48.83 58.73 47.80Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M61.36 56.58L78.33 62.52Q79.56 62.95 79.10 64.17A27.08 27.08 0 0 1 68.69 76.75Q67.58 77.43 66.93 76.30L57.91 60.75Q57.26 59.62 58.31 58.86A6.50 6.50 0 0 0 59.59 57.32Q60.13 56.15 61.36 56.58Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M57.60 60.92L64.32 73.82Q64.92 74.98 63.75 75.55A23.65 23.65 0 0 1 44.25 75.55Q43.08 74.98 43.68 73.82L50.40 60.92Q51.00 59.77 52.20 60.25A6.50 6.50 0 0 0 55.80 60.25Q57.00 59.77 57.60 60.92Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M50.09 60.75L39.60 78.85Q38.94 79.97 37.83 79.30A30.02 30.02 0 0 1 29.77 71.72Q29.02 70.66 30.11 69.94L47.51 58.33Q48.59 57.61 49.42 58.61A6.50 6.50 0 0 0 49.69 58.86Q50.74 59.62 50.09 60.75Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M47.32 58.03L36.54 64.53Q35.43 65.20 34.79 64.07A21.69 21.69 0 0 1 32.43 51.71Q32.61 50.42 33.89 50.63L46.31 52.71Q47.59 52.93 47.50 54.22A6.50 6.50 0 0 0 47.88 56.18Q48.43 57.36 47.32 58.03Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M46.37 52.36L28.31 48.49Q27.04 48.22 27.34 46.96A27.57 27.57 0 0 1 36.28 32.88Q37.29 32.07 38.08 33.10L49.27 47.80Q50.06 48.83 49.11 49.72A6.50 6.50 0 0 0 48.04 51.40Q47.64 52.64 46.37 52.36Z" />
+</vector>

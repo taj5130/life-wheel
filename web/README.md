@@ -19,9 +19,13 @@ No configuration. `VITE_DEMO=1` (set by the `*:demo` scripts) swaps the browser 
 ## Run
 
 ```bash
-npm run dev         # http://localhost:5173, data saved in this browser
+npm run dev         # data saved in this browser
 npm run dev:demo    # demo mode: sample data, nothing is saved, "Demo data" badge in the top bar
 ```
+
+The port comes from [DevPorts](../../devports/README.md) (`life-wheel-web`, and `life-wheel-web-demo` for the demo),
+so it never collides with another dev server. Find it with `devports url life-wheel-web`. The browser keeps data
+per address, so the app keeps its data as long as DevPorts gives it the same port (it reserves it).
 
 ## Your data
 

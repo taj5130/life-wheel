@@ -26,6 +26,7 @@ const csp = (): Plugin => ({
 export default defineConfig({
   plugins: [react(), csp()],
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
-  server: { port: 5173 },
+  // The port is DevPorts' (`devports run` sets PORT); 5173 only when started without it.
+  server: { port: Number(process.env.PORT) || 5173, strictPort: Boolean(process.env.PORT) },
   test: { include: ['test/**/*.test.ts'], environment: 'node' },
 });
