@@ -20,6 +20,7 @@ against the shared [`../spec/scoring-cases.json`](../spec/scoring-cases.json) an
 | `LifeWheelCore/` | Swift package: models, scoring (port of `spec/reference/scoring.mjs`), display formatting, check-in drafts, wheel geometry, and the export file (writing, reading, validation). Tests in `Tests/`. |
 | `LifeWheel/App` | App entry, `AppModel` (`@Observable` app state), config, colour and type tokens. |
 | `LifeWheel/Data` | `Backend` protocol, `LocalBackend` (SwiftData, optional CloudKit), in-memory `DemoBackend`. |
+| `LifeWheel/App.entitlements` | The App Group shared with the widget; used when `ICLOUD_SYNC = NO` (the App Store build). |
 | `LifeWheel/iCloud.entitlements` | iCloud (CloudKit) and push entitlements, used only when `ICLOUD_SYNC = YES`. |
 | `LifeWheel/Views` | Wheel, Check-in, History (+ Trends), Areas, Data. |
 
@@ -88,7 +89,9 @@ To turn it on:
    ```
    `ICLOUD_SYNC = YES` makes the build sign the app with `LifeWheel/iCloud.entitlements` (CloudKit with
    container `iCloud.<bundle id>`, plus `aps-environment` for the silent pushes CloudKit uses) and puts
-   `LifeWheelICloudSync = YES` in Info.plist, which the app reads at launch.
+   `LifeWheelICloudSync = YES` in Info.plist, which the app reads at launch. Also add
+   `UIBackgroundModes: [remote-notification]` under the app's `info` in `project.yml` (see the note
+   there), so changes arrive while the app is closed.
 2. `xcodegen generate`, open the project, and build once. With automatic signing Xcode registers the
    App ID's iCloud and Push capabilities and creates the container `iCloud.<bundle id>`. If it does
    not, open Signing & Capabilities → iCloud, tick CloudKit and the container (create it with "+"
@@ -149,6 +152,23 @@ and the export file: the example imports as 14 areas and 4 check-ins with overal
 5.84, 5.85; a round trip is lossless (and reproduces the example byte for byte); each validation rule
 fails with its exact message. The package is Foundation-only, so it should also run on Linux with a
 Swift 5.9+ toolchain.
+
+## App Store
+
+Everything the store listing needs is in [`../appstore/listing.md`](../appstore/listing.md), with
+6.9-inch screenshots in `../appstore/screenshots-6.9/`. The privacy policy and support page are
+`../docs/privacy.html` and `../docs/index.html`, served by GitHub Pages. To make a build:
+
+```bash
+cd ios
+xcodegen generate
+xcodebuild -scheme LifeWheel -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath build/LifeWheel.xcarchive -allowProvisioningUpdates archive
+open build/LifeWheel.xcarchive      # Xcode Organizer: Distribute App, App Store Connect, Upload
+```
+
+Raise `CURRENT_PROJECT_VERSION` in `project.yml` before each upload; App Store Connect refuses a
+build number it has already seen.
 
 ## Privacy
 

@@ -33,11 +33,14 @@ struct DataView: View {
                         .foregroundStyle(Palette.ink)
                 }
 
-                Section {
-                    Toggle("iCloud sync", isOn: iCloudBinding)
-                        .disabled(!AppConfig.iCloudBuild)
-                } footer: {
-                    Text(iCloudFooter)
+                // Only builds made with iCloud (Config: ICLOUD_SYNC = YES) offer the switch; a switch that
+                // can't be turned on is not shown at all.
+                if AppConfig.iCloudBuild {
+                    Section {
+                        Toggle("iCloud sync", isOn: iCloudBinding)
+                    } footer: {
+                        Text(iCloudFooter)
+                    }
                 }
 
                 Section {

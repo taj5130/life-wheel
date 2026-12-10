@@ -67,9 +67,11 @@ targets:
         LifeWheelICloudSync: $(ICLOUD_SYNC)
         # Where the app leaves the widget's data (Shared/WidgetSnapshot.swift).
         LifeWheelAppGroup: $(LIFEWHEEL_APP_GROUP)
-        # CloudKit delivers sync changes as silent pushes.
-        UIBackgroundModes:
-          - remote-notification
+        # No background modes: the App Store build has no iCloud sync, and App Review rejects a
+        # background mode the app doesn't use. A build with ICLOUD_SYNC = YES should add
+        #   UIBackgroundModes: [remote-notification]
+        # so CloudKit's silent pushes can bring in changes while the app is closed (it still
+        # syncs whenever it is opened without it).
 
   # The Home Screen and Lock Screen widget: the wheel and where to focus.
   LifeWheelWidget:
