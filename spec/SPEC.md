@@ -8,11 +8,12 @@ platform conventions (navigation chrome, system controls, fonts), never in data 
 You rate the areas of your life at check-ins. Each check-in records, for every area:
 
 - **score**, 0 to 10: how it is going. Only rated on bottom-level areas (areas with no sub-areas).
-- **importance**, 0 to 5: how much it matters right now. Rated on every area, at every level.
+- **importance**, 0 to 5: how much it matters right now. Rated on bottom-level areas (those without
+  sub-areas); a parent's importance is worked out from its sub-areas, never asked for.
   0 means "does not count right now" and drops the area (and its branch) out of every average.
 
 Areas form a tree of any depth. A parent's score is the importance-weighted average of its
-children. The app ranks where to focus by **importance × (10 − score)** and shows how score and
+children. The app ranks the bottom-level areas by **importance × (10 − score)** to show where to focus, and shows how score and
 importance change over time.
 
 ## 2. Data (on the device)
@@ -39,7 +40,8 @@ Stored records (each app's own schema, same fields):
 Operations (each one atomic):
 
 - **Save check-in** (new or edited): store one item per **active** area: `score` only for bottom-level
-  areas (null for parents), `importance` for all, `note` only for top-level areas (null otherwise).
+  areas (null for parents), `importance` for all (for parents, the worked-out value rounded; it is
+  written for the file's sake and never read back), `note` only for top-level areas (null otherwise).
   Editing replaces the check-in's date, reflection and items; it keeps `id` and `createdAt`.
 - **Delete check-in.** Undo restores the same record, with the same `id` and `createdAt`.
 - **Add area** `{name, parentId, sortOrder = max sibling + 1, defaultImportance: 3}`. **Rename.**
@@ -82,7 +84,10 @@ Rules, in the order the reference applies them:
 2. **Check-in order.** Sort by `date`, then `createdAt`. The *previous* check-in of `c` is the one
    immediately before it. A draft being edited compares with the check-in before the one it edits;
    a new draft compares with the latest saved check-in.
-3. **importance(c, a)** = `c.items[a].importance`, or `a.defaultImportance` if there is no item.
+3. **importance(c, a)**: for a bottom-level area (no active children), `c.items[a].importance`, or
+   `a.defaultImportance` if there is no item. For a parent, the plain mean of `importance(c, k)` over
+   its children with importance > 0, or 0 if none (a parent's stored importance is never used).
+   Not rounded: a parent can be 3.5.
 4. **inherited(c, a)** = the first non-null stored score walking from `a` up through its ancestors
    (covers areas split into sub-areas after being rated). Null if none.
 5. **live children** = children with importance > 0.
@@ -92,17 +97,25 @@ Rules, in the order the reference applies them:
 7. **overall(c)** = importance-weighted mean of top-level scores (importance > 0, score not null).
 8. **leaves(c, a)** = wheel slices of `a`: walk live children recursively; each bottom-level area gets
    `share` = product of `importance(k) / sum(importance of live siblings)` along its path. Shares sum to 1.
-9. **focus(c, prev, scope)**, for the children of `scope` (or the top level when scope is null):
+9. **focus(c, prev, scope)**: one row per **bottom-level** area under `scope` (the whole tree when
+   scope is null), at any depth, in tree order before sorting. A top-level area without children is
+   its own row.
+   - `branchId` = the area at the scope's level that holds it (its wedge on the wheel), or itself
    - `priority = importance × max(0, 10 − score)` (0 if score is null)
-   - `drag` (only if the row has live children): among its leaves with a score, the one with the
-     largest `share × (10 − score)` that is > 0
    - `scoreChange = score − score(prev)` and `importanceChange = importance − importance(prev)`
    - sort by priority desc, importance desc, then tree order
-   - `hot` = the first `min(3, ceil(n / 3))` rows, if their priority > 0
+   - `hot` = the first `min(3, ceil(n / 3))` rows, plus every row whose priority equals the last of
+     those (a tie at the cutoff is never split by tree order); only rows with priority > 0
+   - `warm` = the next `min(3, ceil(n / 3))` rows after the hot ones, ties with the last of them
+     included, only rows with priority > 0 and never a hot row; none when no row is hot. Hot is
+     "work on this now", warm is "worth working on too".
+   - With a scope, `hot` and `warm` are not recomputed among the scope's rows: each row keeps the
+     flags it has in `focus(c, prev, null)`. Opening an area filters the list; it never makes an area
+     that is fine next to everything else turn `acc` because it is the weakest of its siblings.
 10. **insights(c, prev, scope)**, per area in the scope with a score:
     - `lowImportanceHighScore` when importance ≤ 2 and score ≥ 8
     - `importanceRoseScoreDidNot` when importance rose since `prev` and score ≤ previous score
-11. **Display.** Area scores: round to one decimal, drop a trailing ".0" (`6`, `5.1`). Overall and
+11. **Display.** Area scores and a parent's importance: round to one decimal, drop a trailing ".0" (`6`, `5.1`, `3.5`). Overall and
     history scores: always one decimal (`5.6`). Show "–" for null.
 
 ## 4. Screens
@@ -111,18 +124,18 @@ Bottom tab bar with four tabs (web: a top bar with the same four, becoming a bot
 **Wheel**, **Check-in**, **History**, **Areas**. The **Data** screen opens from an icon in the Wheel tab's header.
 
 ### Wheel (home)
-- Header: overall score (large, one decimal) with change since previous (green +, coral −),
+- Header: overall score (large, one decimal) with change since previous (green +, `acc` −),
   "N check-ins", "N days since last check-in". Icon → Data.
 - A level trail when drilled in: "All areas › Health & body › Sleep" (each part tappable).
 - The wheel (section 5), square, as large as fits. Tapping a wedge that has sub-areas drills in.
-- Under it: "Left off the wheel at importance 0: …" when relevant, and a one-line legend.
-- **Where to focus** (for the current level): headline "Next: **Partner & love** (mostly sleep ›
-  consistent bedtime), then Health & body." Then ranked rows: name (tappable with "›" if it has
-  sub-areas), "score ±change · importance N ↑/↓", a bar (width = priority / max priority, coral if
-  hot, blue otherwise). Only the **top 3** rows show by default, with "Show all N areas" /
-  "Show top 3 only" below. Tapping a row expands it to show "Importance 5 × (10 − 4) = 30" and, for
-  parents, the child scores with the drag branch highlighted plus "Deepest drag: Sleep › Consistent
-  bedtime 4" when deeper than one level. Tapping the name still drills in.
+- Under it: "Left off the wheel at importance 0: …" when relevant, and the legend: "Width =
+  importance, fill = score · Previous" and "Focus now (magenta) · Worth working on too (gold)", the first swatch in `fine`.
+- **Where to focus** (for the current level): headline "Next: **Consistent bedtime** (Health & body
+  › Sleep), then Partner & love." Then ranked rows, one per bottom-level area: name, the path above
+  it in small text ("Health & body › Sleep", omitted for a top-level area), "score ±change ·
+  importance N ↑/↓", a bar (width = priority / max priority, `acc` if hot, `accSoft` if warm, `fine` otherwise). Every row
+  shows; the list is never cut short. Tapping a row
+  expands it to show "Importance 5 × (10 − 4) = 30". Tapping the path drills in to that wedge.
   Rows at importance 0 are faded with "Importance 0: not counted right now".
 - **Worth noticing**, collapsed to one row "N things worth noticing ›" that expands in place, if any:
   - "**Fun & play** scores 9 at importance 1. Is it taking time from something that matters more?"
@@ -138,14 +151,15 @@ A stepper: **one top-level area per step**, then a **Review** step. Every step f
   top-level areas with their current scores plus "Review and save".
 - Body: the area's subtree. Bottom-level areas are compact rows: name, an "Importance N" chip, the
   score number, and a 0–10 slider below. Parents inside the subtree are group headers (collapse
-  chevron, chip, live score) with children indented ~12px per level and a thin left rule.
-  The top-level area's own importance chip sits under the header.
+  chevron, live score, and "importance 3.5" in small text with no chip) with children indented ~12px
+  per level and a thin left rule. A top-level area without sub-areas has its importance chip under
+  the header; one with sub-areas shows "Importance 4, from its sub-areas" there instead.
 - **Importance chip:** tapping it reveals the 0–5 segmented control for that row only; picking a value
   closes it. A row at importance 0 is dimmed.
 - **Note:** "+ Add note" reveals the note field for the top-level area; shown open if a note exists.
 - Back / Next bar pinned above the tab bar. Next on the last area goes to Review.
 - **Review:** date picker (default today), overall score of the draft vs the previous check-in, the
-  areas whose score or importance changed with deltas (tap one to jump to its step), the reflection
+  areas whose score, or for bottom-level areas importance, changed, with deltas (tap one to jump to its step), the reflection
   ("What changed since last time? What one thing will you do before the next check-in?"),
   "Save check-in" (primary) and "Discard changes" when edited.
 - Values start from the latest check-in (scores and importance), or 5 and the area's default
@@ -160,8 +174,9 @@ A stepper: **one top-level area per step**, then a **Review** step. Every step f
   the wheel for that check-in, its notes and reflection, "Show on wheel", "Edit", "Delete" (with
   undo toast that restores the same record).
 - Trends: one small chart per area at the current level (same level trail as Wheel, tap a card
-  with sub-areas to drill in). Solid blue line = score (0–10), dashed ink line = importance × 2
-  (so 5 reaches the top). x = date. Card header: name, latest "6 · importance 4".
+  with sub-areas to drill in). Solid `pet` line = score (0–10), dashed ink line = importance × 2
+  (so 5 reaches the top; for a parent, its worked-out importance). x = date. Card header: name,
+  latest "6 · importance 4".
 
 ### Areas
 - One line of hint: "Tap a name to rename. Use ⋯ to add sub-areas, move or remove."
@@ -182,7 +197,7 @@ A stepper: **one top-level area per step**, then a **Review** step. Every step f
 - App version.
 
 ### Starter areas ("Start with suggested areas")
-Top level, with default importance: Health & body 5 (sub-areas Sleep 5, Movement 4, Food 3),
+Top level, with default importance: Health & body (sub-areas Sleep 5, Movement 4, Food 3, so 4),
 Work & career 4, Money 3, Partner & love 4, Family & friends 4, Fun & play 2, Growth & learning 3,
 Home & surroundings 2.
 
@@ -197,10 +212,11 @@ Drawn for one level (the scope's children), at the check-in being viewed (or the
   wedge edge: `min(0.025 rad, 8% of span)`.
 - Each wedge: a full-radius background sector (`pet` at 7% opacity), then one filled sector per leaf
   slice (angle ∝ share, small gap `min(0.007 rad, 12% of slice)` between slices), radius by the
-  leaf's score. Fill `pet`, or `acc` if the wedge's area is hot.
+  leaf's score. Fill `fine`, `acc` if that slice's bottom-level area is hot (so a hot sub-area shows
+  as one magenta slice inside a teal wedge), or `accSoft` if it is warm. Labels use `acc` for hot only.
 - Previous check-in: thin arc (`ink`, 40% opacity) across the wedge at the previous score.
 - Label outside at the mid-angle, `R + 10` away: name (wrapped by word onto up to two lines; "…" only when a single word or a third line would not fit) and score in bold
-  (coral if hot). Anchor start/middle/end by side.
+  (`acc` if any hot row has this wedge as its `branchId`). Anchor start/middle/end by side.
 - Centre: circle in background colour, overall (or the scope area's score) with one decimal, "weighted" under it.
 - Animation: wedges grow from 30% scale on first appearance (0.7 s), off with reduced motion.
 
@@ -213,8 +229,10 @@ Drawn for one level (the scope's children), at the check-in being viewed (or the
 | mut | #5B6174 | #9CA3B7 | secondary text |
 | line | #E2E5ED | #272B39 | rules, borders |
 | pane | #F4F5F9 | #171A25 | cards, inputs |
-| pet | #2643C4 | #7B93FF | wheel fill, primary buttons, sliders |
-| acc | #E0451F | #FF7A57 | focus highlights, negative change |
+| pet | #0C4767 | #6FA8D2 | navy: primary buttons, links, sliders, tab bar (never the wheel's fill) |
+| fine | #28A9C3 | #5CC6DB | teal: wheel fill and bars for an area that is fine (fills only, never text) |
+| acc | #C247A5 | #E07CC6 | magenta: "focus now" fills, names and scores; negative change |
+| accSoft | #E1AA14 | #F0C04A | gold: "worth working on too" (fills and bars only, never text) |
 | up | #1D7A46 | #5FD08F | positive change |
 
 Type: web uses Sora (headings, numbers) and Inter (text) from Google Fonts. iOS and Android use the

@@ -1,7 +1,7 @@
 // Builds spec/scoring-cases.json from the reference implementation.
 // Run: node spec/reference/generate-cases.mjs
 import { writeFileSync } from 'node:fs';
-import { buildTree, sortCheckIns, score, overall, leaves, focus, insights } from './scoring.mjs';
+import { buildTree, sortCheckIns, importance, score, overall, leaves, focus, insights } from './scoring.mjs';
 
 const R = v => (v == null ? null : Math.round(v * 1e6) / 1e6);
 const area = (id, parentId, name, sortOrder, defaultImportance = 3, archived = false) =>
@@ -23,13 +23,13 @@ function expectFor(areas, checkIns) {
         previousId: prev ? prev.id : null,
         overall: R(overall(t, c)),
         scores: Object.fromEntries(t.areas.map(a => [a.id, R(score(t, c, a))])),
+        importances: Object.fromEntries(t.areas.map(a => [a.id, R(importance(t, c, a))])),
         slices: Object.fromEntries(t.tops.map(a => [a.id, leaves(t, c, a).map(l => [l.area.id, R(l.share)])])),
         focus: scopes.map(s => ({
           scope: s,
           rows: focus(t, c, prev, s).map(r => ({
-            areaId: r.areaId, score: R(r.score), importance: r.importance, priority: R(r.priority),
-            scoreChange: R(r.scoreChange), importanceChange: r.importanceChange, hot: r.hot,
-            drag: r.drag ? { leafId: r.drag.leafId, score: R(r.drag.score), weightedGap: R(r.drag.weightedGap) } : null,
+            areaId: r.areaId, branchId: r.branchId, score: R(r.score), importance: R(r.importance), priority: R(r.priority),
+            scoreChange: R(r.scoreChange), importanceChange: R(r.importanceChange), hot: r.hot, warm: r.warm,
           })),
           insights: insights(t, c, prev, s).map(x => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, typeof v === 'number' ? R(v) : v]))),
         })),
@@ -97,6 +97,32 @@ const cases = [];
   ];
   const C = [ci('only', '2026-03-01', { x: it(7, 1), l1b: it(6, 1), l2b: it(5, 2), l3: it(2, 5), l3b: it(10, 1) })];
   cases.push({ name: 'deep nesting', areas: A, checkIns: C, expect: expectFor(A, C) });
+}
+
+// 4. Importance comes from sub-areas: a parent's stored importance is ignored, a parent whose
+//    sub-areas are all at 0 drops off, and a sub-area can lead the ranking over a whole area.
+{
+  const A = [
+    area('p', null, 'Parent', 0, 1), area('p1', 'p', 'Matters most', 0, 5), area('p2', 'p', 'Minor', 1, 1),
+    area('q', null, 'Quiet', 1, 4), area('q1', 'q', 'Off one', 0, 0), area('q2', 'q', 'Off two', 1, 0),
+    area('s', null, 'Single', 2, 3),
+  ];
+  const C = [
+    ci('k1', '2026-04-01', { p: it(null, 1), p1: it(3, 5), p2: it(9, 1), q: it(null, 5), q1: it(6, 0), q2: it(7, 0), s: it(5, 3) }),
+    ci('k2', '2026-05-01', { p: it(null, 5), p1: it(4, 5), p2: it(9, 3), q1: it(6, 2), q2: it(7, 0), s: it(5, 4) }),
+  ];
+  cases.push({ name: 'importance from sub-areas', areas: A, checkIns: C, expect: expectFor(A, C) });
+}
+
+// 5. A tie at the cutoff: nine areas give three hot rows, and the third and fourth have the same
+//    priority (5 × 4 = 4 × 5), so both are hot. Their order still follows importance.
+{
+  const names = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel', 'India'];
+  const A = names.map((n, i) => area(n[0].toLowerCase(), null, n, i, 3));
+  const C = [
+    ci('t1', '2026-06-01', { a: it(4, 5), b: it(5, 5), c: it(5, 4), d: it(6, 5), e: it(7, 3), f: it(8, 2), g: it(9, 1), h: it(9, 3), i: it(9, 2) }),
+  ];
+  cases.push({ name: 'tie at the cutoff', areas: A, checkIns: C, expect: expectFor(A, C) });
 }
 
 writeFileSync(new URL('../scoring-cases.json', import.meta.url), JSON.stringify({ tolerance: 1e-6, cases }, null, 1) + '\n');
