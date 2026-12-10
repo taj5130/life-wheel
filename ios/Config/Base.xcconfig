@@ -14,7 +14,12 @@ ICLOUD_SYNC = NO
 
 #include? "Local.xcconfig"
 
-// ICLOUD_SYNC = YES signs the app with LifeWheel/iCloud.entitlements; NO signs it with none.
+// The App Group shared by the app and its widget. Register it once in Xcode (Signing &
+// Capabilities, App Groups, on both targets) or the developer site; see README, "Widget".
+LIFEWHEEL_APP_GROUP = group.$(LIFEWHEEL_BUNDLE_ID)
+
+// ICLOUD_SYNC = YES signs the app with LifeWheel/iCloud.entitlements (iCloud and the App Group);
+// NO with LifeWheel/App.entitlements (the App Group only).
 LIFEWHEEL_ENTITLEMENTS_YES = LifeWheel/iCloud.entitlements
-LIFEWHEEL_ENTITLEMENTS_NO =
+LIFEWHEEL_ENTITLEMENTS_NO = LifeWheel/App.entitlements
 LIFEWHEEL_ENTITLEMENTS = $(LIFEWHEEL_ENTITLEMENTS_$(ICLOUD_SYNC))

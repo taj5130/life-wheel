@@ -8,9 +8,8 @@ func strong(_ s: String) -> AttributedString {
     return a
 }
 
-/// "Where to focus" for the current level (spec section 4): the top 3 rows by default, "Show all N
-/// areas" for the rest; tapping a row shows how it is ranked. Give it `.id(scope)` so a new level
-/// starts collapsed.
+/// "Where to focus" for the current level (spec section 4): every bottom-level area, ranked; tapping
+/// a row shows how it is ranked. Give it `.id(scope)` so a new level starts with no row opened.
 struct FocusSection: View {
     let tree: AreaTree
     let checkIn: CheckIn?
@@ -18,15 +17,11 @@ struct FocusSection: View {
     let scope: String?
     let onDrill: (String) -> Void
 
-    static let topCount = 3
-
-    @State private var showAll = false
     @State private var expanded: Set<String> = []
 
     var body: some View {
         let rows = tree.focus(checkIn, previous, scope: scope)
         let maxPriority = max(rows.map(\.priority).max() ?? 0, 0.0001)
-        let shown = showAll ? rows : Array(rows.prefix(Self.topCount))
 
         VStack(alignment: .leading, spacing: 10) {
             Text(scope.flatMap { tree.byId[$0]?.name }.map { "Where to focus in \($0)" } ?? "Where to focus")
@@ -40,7 +35,7 @@ struct FocusSection: View {
             if rows.isEmpty {
                 Text("Nothing to rank yet.").font(Typo.body).foregroundStyle(Palette.mut)
             }
-            ForEach(shown) { row in
+            ForEach(rows) { row in
                 if let area = tree.byId[row.areaId] {
                     Divider().overlay(Palette.line)
                     FocusRowView(
@@ -50,19 +45,6 @@ struct FocusSection: View {
                         onDrill: onDrill
                     )
                 }
-            }
-
-            if rows.count > Self.topCount {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { showAll.toggle() }
-                } label: {
-                    Text(showAll ? "Show top \(Self.topCount) only" : "Show all \(rows.count) areas")
-                        .font(Typo.body.weight(.medium))
-                        .foregroundStyle(Palette.pet)
-                        .frame(minHeight: Metrics.minTouch)
-                }
-                .buttonStyle(.plain)
-                .accessibilityValue(showAll ? "expanded" : "collapsed")
             }
         }
     }
@@ -80,10 +62,8 @@ struct FocusSection: View {
             return AttributedString("Everything here is at 10. Enjoy it.")
         }
         var s = AttributedString("Next: ") + strong(firstArea.name)
-        if let drag = first.drag {
-            let path = tree.pathNames(from: first.areaId, to: drag.leafId).joined(separator: " › ").lowercased()
-            s += AttributedString(" (mostly \(path))")
-        }
+        let path = tree.pathAbove(first)
+        if !path.isEmpty { s += AttributedString(" (\(path.joined(separator: " › ")))") }
         if hot.count > 1, let second = tree.byId[hot[1].areaId] {
             s += AttributedString(", then \(second.name)")
         }
@@ -92,8 +72,8 @@ struct FocusSection: View {
     }
 }
 
-/// One ranked row: name (drills in when it has sub-areas), "score ±change · importance N", a bar.
-/// Tapping the row shows the formula and, for parents, the sub-area scores.
+/// One ranked row: the path above it (drills in to its wedge), the name, "score ±change ·
+/// importance N", a bar. Tapping the row shows how it is ranked.
 struct FocusRowView: View {
     let tree: AreaTree
     let checkIn: CheckIn?
@@ -105,26 +85,28 @@ struct FocusRowView: View {
     let onDrill: (String) -> Void
 
     var body: some View {
-        let hasKids = tree.hasKids(area.id)
+        let path = tree.pathAbove(row)
         let nameColor = row.hot ? Palette.acc : Palette.ink
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if hasKids {
-                    Button {
-                        onDrill(area.id)
-                    } label: {
-                        Text("\(area.name) ›")
-                            .fontWeight(.semibold)
-                            .foregroundStyle(nameColor)
-                            .multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    if !path.isEmpty {
+                        Button {
+                            onDrill(row.branchId)
+                        } label: {
+                            Text("\(path.joined(separator: " › ")) ›")
+                                .font(Typo.small)
+                                .foregroundStyle(Palette.mut)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("In \(path.joined(separator: ", "))")
+                        .accessibilityHint("Opens \(path[0])")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(area.name)
-                    .accessibilityHint("Opens its sub-areas")
-                } else {
                     Text(area.name)
                         .fontWeight(.semibold)
                         .foregroundStyle(nameColor)
+                        .multilineTextAlignment(.leading)
                         .accessibilityHidden(true)
                 }
                 Spacer(minLength: 8)
@@ -150,15 +132,9 @@ struct FocusRowView: View {
                 .accessibilityHidden(true)
 
             if isExpanded {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(formula)
-                        .font(Typo.small)
-                        .foregroundStyle(Palette.mut)
-                    if hasKids {
-                        childLine
-                    }
-                }
-                .accessibilityElement(children: .combine)
+                Text(formula)
+                    .font(Typo.small)
+                    .foregroundStyle(Palette.mut)
             } else if row.importance == 0 {
                 Text("Importance 0: not counted right now")
                     .font(Typo.small)
@@ -175,15 +151,16 @@ struct FocusRowView: View {
     private var rowDescription: String {
         var s = "\(area.name): score \(Format.score(row.score))"
         if let change = Format.change(row.scoreChange) { s += " (\(change))" }
-        s += ", importance \(row.importance)"
-        if row.importanceChange > 0 { s += ", up" } else if row.importanceChange < 0 { s += ", down" }
-        if row.hot { s += ", needs focus" }
+        s += ", importance \(Format.importance(row.importance))"
+        let arrow = Format.importanceArrow(row.importanceChange)
+        if arrow.contains("↑") { s += ", up" } else if arrow.contains("↓") { s += ", down" }
+        if row.hot { s += ", needs focus" } else if row.warm { s += ", worth working on" }
         return s
     }
 
     private var formula: String {
         if row.importance == 0 { return "Importance 0: not counted right now" }
-        return "Importance \(row.importance) × (10 − \(Format.score(row.score))) = \(Format.score(row.priority))"
+        return "Importance \(Format.importance(row.importance)) × (10 − \(Format.score(row.score))) = \(Format.score(row.priority))"
     }
 
     private var summary: some View {
@@ -192,7 +169,7 @@ struct FocusRowView: View {
             if let change = Format.change(row.scoreChange) {
                 Text(change).foregroundStyle(change.hasPrefix("+") ? Palette.up : Palette.acc)
             }
-            Text("· importance \(row.importance)\(Format.importanceArrow(row.importanceChange))")
+            Text("· importance \(Format.importance(row.importance))\(Format.importanceArrow(row.importanceChange))")
                 .foregroundStyle(Palette.mut)
         }
         .font(Typo.small)
@@ -203,45 +180,11 @@ struct FocusRowView: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Palette.line)
                 Capsule()
-                    .fill(row.hot ? Palette.acc : Palette.pet)
+                    .fill(row.hot ? Palette.acc : row.warm ? Palette.accSoft : Palette.fine)
                     .frame(width: max(0, geo.size.width * CGFloat(row.priority / maxPriority)))
             }
         }
         .frame(height: 6)
-    }
-
-    /// Child scores with the drag branch in bold, then the deepest drag when it is deeper than one level.
-    @ViewBuilder
-    private var childLine: some View {
-        let kids = tree.liveKids(checkIn, area)
-        let path = row.drag.map { tree.pathNames(from: area.id, to: $0.leafId) } ?? []
-        let branch = path.first
-        if !kids.isEmpty {
-            Text(kidsText(kids, branch: branch))
-                .font(Typo.small)
-                .foregroundStyle(Palette.mut)
-        }
-        if let drag = row.drag, path.count > 1 {
-            Text(AttributedString("Deepest drag: ") + strong("\(path.joined(separator: " › ")) \(Format.score(drag.score))"))
-                .font(Typo.small)
-                .foregroundStyle(Palette.mut)
-        }
-    }
-
-    private func kidsText(_ kids: [Area], branch: String?) -> AttributedString {
-        var out = AttributedString()
-        for (i, k) in kids.enumerated() {
-            if i > 0 { out += AttributedString(" · ") }
-            let piece = "\(k.name) \(Format.score(tree.score(checkIn, k)))"
-            if k.name == branch {
-                var run = strong(piece)
-                if row.hot { run.foregroundColor = Palette.acc }
-                out += run
-            } else {
-                out += AttributedString(piece)
-            }
-        }
-        return out
     }
 }
 
@@ -302,9 +245,9 @@ struct InsightsCard: View {
         let name = tree.byId[insight.areaId]?.name ?? ""
         switch insight {
         case let .lowImportanceHighScore(_, score, importance):
-            return strong(name) + AttributedString(" scores \(Format.score(score)) at importance \(importance). Is it taking time from something that matters more?")
+            return strong(name) + AttributedString(" scores \(Format.score(score)) at importance \(Format.importance(importance)). Is it taking time from something that matters more?")
         case let .importanceRoseScoreDidNot(_, fromImportance, toImportance, fromScore, toScore):
-            return strong(name) + AttributedString(" rose in importance (\(fromImportance) → \(toImportance)) but its score hasn't followed (\(Format.score(fromScore)) → \(Format.score(toScore))).")
+            return strong(name) + AttributedString(" rose in importance (\(Format.importance(fromImportance)) → \(Format.importance(toImportance))) but its score hasn't followed (\(Format.score(fromScore)) → \(Format.score(toScore))).")
         }
     }
 }

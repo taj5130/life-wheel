@@ -32,10 +32,14 @@ public enum Format {
         return (r > 0 ? "+" : "\u{2212}") + body
     }
 
-    /// "↑", "↓" or "" for an importance change.
-    public static func importanceArrow(_ change: Int) -> String {
-        change > 0 ? " ↑" : change < 0 ? " ↓" : ""
+    /// "↑", "↓" or "" for an importance change (a parent's moves in fractions; under 0.05 shows nothing).
+    public static func importanceArrow(_ change: Double) -> String {
+        let r = round1(change)
+        return r > 0 ? " ↑" : r < 0 ? " ↓" : ""
     }
+
+    /// An importance: whole for a bottom-level area ("4"), one decimal for a parent ("3.5").
+    public static func importance(_ v: Double) -> String { score(v) }
 }
 
 /// Calendar dates as "YYYY-MM-DD" strings in the device's local calendar. Never via UTC.

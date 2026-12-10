@@ -9,8 +9,33 @@ enum Palette {
     static let mut = dynamic(light: 0x5B6174, dark: 0x9CA3B7)
     static let line = dynamic(light: 0xE2E5ED, dark: 0x272B39)
     static let pane = dynamic(light: 0xF4F5F9, dark: 0x171A25)
-    static let pet = dynamic(light: 0x2643C4, dark: 0x7B93FF)
-    static let acc = dynamic(light: 0xE0451F, dark: 0xFF7A57)
+    /// Buttons, links, sliders, the tab bar.
+    static var pet: Color { picked(.pet) ?? defaultPet }
+    /// Focus now: wheel fills, names and scores; negative change.
+    static var acc: Color { picked(.acc) ?? defaultAcc }
+    /// Worth working on too (fills and bars only).
+    static var accSoft: Color { picked(.accSoft) ?? defaultAccSoft }
+    /// The wheel's fill for an area that is fine (buttons and links keep `pet`).
+    static var fine: Color { picked(.fine) ?? defaultFine }
+
+    static let defaultPet = dynamic(light: 0x0C4767, dark: 0x6FA8D2)
+    static let defaultAcc = dynamic(light: 0xC247A5, dark: 0xE07CC6)
+    static let defaultAccSoft = dynamic(light: 0xE1AA14, dark: 0xF0C04A)
+    static let defaultFine = dynamic(light: 0x28A9C3, dark: 0x5CC6DB)
+
+    static func defaultColor(_ role: PaletteRole) -> Color {
+        switch role {
+        case .pet: defaultPet
+        case .acc: defaultAcc
+        case .accSoft: defaultAccSoft
+        case .fine: defaultFine
+        }
+    }
+
+    /// Your pick for a role (Data › Colours), the same in light and dark mode.
+    private static func picked(_ role: PaletteRole) -> Color? {
+        PaletteStore.shared.picks[role].map { Color(uiColor: uiColor($0)) }
+    }
     static let up = dynamic(light: 0x1D7A46, dark: 0x5FD08F)
 
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {

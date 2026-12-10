@@ -33,7 +33,8 @@ final class ExportFileTests: XCTestCase {
         XCTAssertEqual(tree.areas.count, 13)
         let sorted = CheckInOrder.sorted(file.checkIns.map(\.checkIn))
         XCTAssertEqual(sorted.map(\.date), ["2026-09-10", "2026-10-15", "2026-11-12", "2026-12-03"])
-        let expected = [5.41, 5.63, 5.84, 5.85]
+        // From spec/reference/scoring.mjs on this file (parents take their importance from their sub-areas).
+        let expected = [5.43, 5.66, 5.86, 5.87]
         for (c, e) in zip(sorted, expected) {
             guard let o = tree.overall(c) else {
                 XCTFail("no overall for \(c.date)")
@@ -41,7 +42,7 @@ final class ExportFileTests: XCTestCase {
             }
             XCTAssertEqual(o, e, accuracy: 0.005, "overall on \(c.date)")
         }
-        XCTAssertEqual(Format.overall(tree.overall(sorted.last)), "5.8")
+        XCTAssertEqual(Format.overall(tree.overall(sorted.last)), "5.9")
     }
 
     func testExampleRoundTripIsLossless() throws {

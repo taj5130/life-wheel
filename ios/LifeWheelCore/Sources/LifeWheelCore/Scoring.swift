@@ -123,10 +123,28 @@ public struct TreeRow: Identifiable, Hashable, Sendable {
 // MARK: - Rules 3 to 8
 
 public extension AreaTree {
-    /// Rule 3: the stored importance (clamped and rounded), or the area's default.
-    func importance(_ c: CheckIn?, _ a: Area) -> Int {
+    /// The importance rated for an area: stored in the check-in (clamped), or the area's default.
+    /// Only bottom-level areas are rated; for a parent this is kept in the file but never used.
+    func ownImportance(_ c: CheckIn?, _ a: Area) -> Int {
         guard let v = c?.items[a.id]?.importance else { return a.defaultImportance }
         return max(0, min(5, v))
+    }
+
+    /// Rule 3: a bottom-level area's rated importance; a parent's is the mean importance of its
+    /// sub-areas above 0, or 0 when there are none.
+    func importance(_ c: CheckIn?, _ a: Area) -> Double {
+        importance(c, a, depth: 0)
+    }
+
+    private func importance(_ c: CheckIn?, _ a: Area, depth: Int) -> Double {
+        let kids = depth < maxDepth ? kidsOf(a.id) : []
+        if kids.isEmpty { return Double(ownImportance(c, a)) }
+        var n = 0.0, s = 0.0
+        for k in kids {
+            let q = importance(c, k, depth: depth + 1)
+            if q > 0 { n += 1; s += q }
+        }
+        return n != 0 ? s / n : 0
     }
 
     private func raw(_ c: CheckIn?, _ a: Area) -> Double? {
@@ -161,7 +179,7 @@ public extension AreaTree {
         var w = 0.0, s = 0.0
         for k in liveKids(c, a) {
             if let v = score(c, k, depth: depth + 1) {
-                let q = Double(importance(c, k))
+                let q = importance(c, k)
                 w += q
                 s += q * v
             }
@@ -176,8 +194,8 @@ public extension AreaTree {
         for a in tops {
             let q = importance(c, a)
             if let v = score(c, a), q > 0 {
-                w += Double(q)
-                s += Double(q) * v
+                w += q
+                s += q * v
             }
         }
         return w != 0 ? s / w : nil
@@ -198,9 +216,9 @@ public extension AreaTree {
     private func leaves(_ c: CheckIn?, _ a: Area, share: Double, depth: Int) -> [Leaf] {
         let live = depth < maxDepth ? liveKids(c, a) : []
         if live.isEmpty { return [Leaf(area: a, share: share)] }
-        let total = Double(live.reduce(0) { $0 + importance(c, $1) })
+        let total = live.reduce(0.0) { $0 + importance(c, $1) }
         return live.flatMap { k in
-            leaves(c, k, share: share * Double(importance(c, k)) / total, depth: depth + 1)
+            leaves(c, k, share: share * importance(c, k) / total, depth: depth + 1)
         }
     }
 }
@@ -212,58 +230,63 @@ public struct Leaf: Hashable, Sendable {
 
 // MARK: - Rule 9: focus
 
-public struct Drag: Hashable, Sendable {
-    public let leafId: String
-    public let score: Double
-    public let weightedGap: Double
-}
-
 public struct FocusRow: Hashable, Sendable, Identifiable {
+    /// A bottom-level area.
     public let areaId: String
+    /// The area at the scope's level that holds it: its wedge on the wheel (itself when it has no parent there).
+    public let branchId: String
     public let score: Double?
-    public let importance: Int
+    public let importance: Double
     public let priority: Double
     public let scoreChange: Double?
-    public let importanceChange: Int
-    public let drag: Drag?
+    public let importanceChange: Double
     public var hot: Bool
+    /// Next in line after the hot rows: worth working on too (soft coral).
+    public var warm: Bool = false
     public var id: String { areaId }
+}
+
+public extension AreaTree {
+    /// The areas above a focus row's area, from its wedge down to its parent ("Health & body", "Sleep");
+    /// empty for an area that is its own wedge.
+    func pathAbove(_ row: FocusRow) -> [String] {
+        guard row.branchId != row.areaId, let branch = byId[row.branchId] else { return [] }
+        return [branch.name] + pathNames(from: row.branchId, to: row.areaId).dropLast()
+    }
 }
 
 /// How many rows are highlighted ("hot") when n rows are ranked.
 public func nHot(_ n: Int) -> Int { min(3, (n + 2) / 3) }
 
 public extension AreaTree {
-    /// Ranking for one level. `scopeId == nil` ranks the top-level areas.
+    /// Where to focus: the bottom-level areas under the scope (the whole tree when nil), each ranked
+    /// by its own importance × distance from 10, wherever it sits.
     func focus(_ c: CheckIn?, _ prev: CheckIn?, scope scopeId: String? = nil) -> [FocusRow] {
-        let list = level(scopeId)
+        var bottom: [(area: Area, branchId: String)] = []
+        func walk(_ list: [Area], _ branchId: String?, _ depth: Int) {
+            for a in list {
+                let kids = depth < maxDepth ? kidsOf(a.id) : []
+                if kids.isEmpty { bottom.append((a, branchId ?? a.id)) } else { walk(kids, branchId ?? a.id, depth + 1) }
+            }
+        }
+        walk(level(scopeId), nil, 0)
         var order: [String: Int] = [:]
-        for (i, a) in list.enumerated() { order[a.id] = i }
-        var rows: [FocusRow] = list.map { a in
+        for (i, b) in bottom.enumerated() { order[b.area.id] = i }
+        var rows: [FocusRow] = bottom.map { b in
+            let a = b.area
             let s = score(c, a)
             let w = importance(c, a)
             let gap = s.map { max(0, 10 - $0) } ?? 0
-            var drag: Drag?
-            if !liveKids(c, a).isEmpty {
-                for l in leaves(c, a) {
-                    guard let v = score(c, l.area) else { continue }
-                    let g = l.share * (10 - v)
-                    if g > 0 && (drag == nil || g > drag!.weightedGap) {
-                        drag = Drag(leafId: l.area.id, score: v, weightedGap: g)
-                    }
-                }
-            }
-            let ps = score(prev, a)
             var scoreChange: Double?
-            if let s, let ps { scoreChange = s - ps }
+            if let s, let ps = score(prev, a) { scoreChange = s - ps }
             return FocusRow(
                 areaId: a.id,
+                branchId: b.branchId,
                 score: s,
                 importance: w,
-                priority: Double(w) * gap,
+                priority: w * gap,
                 scoreChange: scoreChange,
                 importanceChange: prev != nil ? w - importance(prev, a) : 0,
-                drag: drag,
                 hot: false
             )
         }
@@ -272,9 +295,29 @@ public extension AreaTree {
             if x.importance != y.importance { return x.importance > y.importance }
             return (order[x.areaId] ?? 0) < (order[y.areaId] ?? 0)
         }
+        // The first nHot rows, plus any row tied with the last of them, so a tie never splits on
+        // tree order.
         let n = nHot(rows.count)
+        let cut = n > 0 ? rows[n - 1].priority : .infinity
         for i in rows.indices {
-            rows[i].hot = i < n && rows[i].priority > 0
+            rows[i].hot = rows[i].priority > 0 && rows[i].priority >= cut - 1e-9
+        }
+        // "Warm": the next nHot rows after the hot ones, ties at their cutoff included.
+        let h = rows.filter(\.hot).count
+        let last = min(h + n, rows.count) - 1
+        let cut2 = h > 0 && last >= h ? rows[last].priority : .infinity
+        for i in rows.indices {
+            rows[i].warm = !rows[i].hot && rows[i].priority > 0 && rows[i].priority >= cut2 - 1e-9
+        }
+        // Inside an opened area the colours are still the whole wheel's: an area that is fine
+        // compared with everything else stays blue, however it ranks among its siblings.
+        if scopeId != nil {
+            var whole: [String: FocusRow] = [:]
+            for r in focus(c, prev, scope: nil) { whole[r.areaId] = r }
+            for i in rows.indices {
+                rows[i].hot = whole[rows[i].areaId]?.hot ?? false
+                rows[i].warm = whole[rows[i].areaId]?.warm ?? false
+            }
         }
         return rows
     }
@@ -283,8 +326,8 @@ public extension AreaTree {
 // MARK: - Rule 10: insights
 
 public enum Insight: Hashable, Sendable {
-    case lowImportanceHighScore(areaId: String, score: Double, importance: Int)
-    case importanceRoseScoreDidNot(areaId: String, fromImportance: Int, toImportance: Int, fromScore: Double, toScore: Double)
+    case lowImportanceHighScore(areaId: String, score: Double, importance: Double)
+    case importanceRoseScoreDidNot(areaId: String, fromImportance: Double, toImportance: Double, fromScore: Double, toScore: Double)
 
     public var areaId: String {
         switch self {

@@ -8,6 +8,7 @@ public struct CheckInDraft: Hashable, Sendable {
     public var reflection: String
     /// Scores of bottom-level areas, 0...10 in whole steps.
     public var scores: [String: Double]
+    /// Importance of bottom-level areas. A parent's is worked out from these (see `AreaTree.importance`).
     public var importance: [String: Int]
     /// Notes of top-level areas.
     public var notes: [String: String]
@@ -25,11 +26,9 @@ public struct CheckInDraft: Hashable, Sendable {
     /// bottom-level areas without their own) and importance, or 5 and the default importance.
     public static func new(tree: AreaTree, base: CheckIn?, date: String) -> CheckInDraft {
         var d = CheckInDraft(date: date)
-        for a in tree.areas {
-            d.importance[a.id] = tree.importance(base, a)
-            if !tree.hasKids(a.id) {
-                d.scores[a.id] = (tree.inherited(base, a)).map { min(10, max(0, $0.rounded())) } ?? 5
-            }
+        for a in tree.areas where !tree.hasKids(a.id) {
+            d.importance[a.id] = tree.ownImportance(base, a)
+            d.scores[a.id] = (tree.inherited(base, a)).map { min(10, max(0, $0.rounded())) } ?? 5
         }
         return d
     }
@@ -63,16 +62,18 @@ public struct CheckInDraft: Hashable, Sendable {
     }
 
     /// The items of a saved check-in: one item per active area, `score` only for bottom-level
-    /// areas, `importance` for all, `note` only for top-level areas (spec section 2).
+    /// areas, `importance` for all (for a parent, its worked-out value rounded, never read back),
+    /// `note` only for top-level areas (spec section 2).
     public func saveItems(tree: AreaTree) -> [SaveItem] {
-        tree.areas.map { a in
+        let drawn = asCheckIn(tree: tree)
+        return tree.areas.map { a in
             let leaf = !tree.hasKids(a.id)
             let top = tree.parentOf(a) == nil
             let note = top ? notes[a.id]?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             return SaveItem(
                 areaId: a.id,
                 score: leaf ? Int(min(10, max(0, score(of: a).rounded()))) : nil,
-                importance: max(0, min(5, importance(of: a))),
+                importance: leaf ? max(0, min(5, importance(of: a))) : Int(Format.round1(tree.importance(drawn, a)).rounded()),
                 note: (note?.isEmpty ?? true) ? nil : note
             )
         }

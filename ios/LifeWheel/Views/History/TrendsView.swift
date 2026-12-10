@@ -70,7 +70,7 @@ private struct TrendPoint: Identifiable {
     let id: String
     let date: Date
     let score: Double?
-    let importance: Int
+    let importance: Double
 }
 
 private struct TrendCard: View {
@@ -101,7 +101,7 @@ private struct TrendCard: View {
                 Spacer(minLength: 4)
             }
             .font(Typo.body)
-            Text("\(Format.score(tree.score(latest, area))) · importance \(tree.importance(latest, area))")
+            Text("\(Format.score(tree.score(latest, area))) · importance \(Format.importance(tree.importance(latest, area)))")
                 .font(Typo.small)
                 .foregroundStyle(Palette.mut)
 
@@ -109,7 +109,7 @@ private struct TrendCard: View {
                 ForEach(points) { p in
                     LineMark(
                         x: .value("Date", p.date),
-                        y: .value("Value", Double(p.importance) * 2),
+                        y: .value("Value", p.importance * 2),
                         series: .value("Series", "Importance")
                     )
                     .foregroundStyle(Palette.ink)
@@ -148,7 +148,7 @@ private struct TrendCard: View {
 
     private func summary(_ points: [TrendPoint]) -> String {
         points.map { p in
-            "\(CalendarDate.string(from: p.date)): score \(Format.score(p.score)), importance \(p.importance)"
+            "\(CalendarDate.string(from: p.date)): score \(Format.score(p.score)), importance \(Format.importance(p.importance))"
         }
         .joined(separator: "; ")
     }

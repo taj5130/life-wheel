@@ -2,6 +2,7 @@ import CloudKit
 import LifeWheelCore
 import SwiftUI
 import UniformTypeIdentifiers
+import WidgetKit
 
 /// Data (spec section 4, "Data"): where the data lives, iCloud sync, export, import, erase, version.
 struct DataView: View {
@@ -24,6 +25,8 @@ struct DataView: View {
     var body: some View {
         NavigationStack {
             Form {
+                ColoursSection()
+
                 Section {
                     Text(storageSentence)
                         .font(Typo.body)
@@ -263,6 +266,30 @@ struct ExportDocument: FileDocument {
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
+    }
+}
+
+/// Data › Colours: a row that shows the four colours and opens `ColoursView`.
+private struct ColoursSection: View {
+    var body: some View {
+        Section {
+            NavigationLink {
+                ColoursView()
+            } label: {
+                HStack(spacing: 12) {
+                    Text("Colours")
+                    Spacer()
+                    HStack(spacing: 4) {
+                        ForEach([Palette.acc, Palette.accSoft, Palette.fine, Palette.pet].indices, id: \.self) { i in
+                            Circle()
+                                .fill([Palette.acc, Palette.accSoft, Palette.fine, Palette.pet][i])
+                                .frame(width: 14, height: 14)
+                        }
+                    }
+                    .accessibilityHidden(true)
+                }
+            }
+        }
     }
 }
 

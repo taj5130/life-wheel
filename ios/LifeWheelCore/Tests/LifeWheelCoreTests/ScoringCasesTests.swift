@@ -55,6 +55,13 @@ final class ScoringCasesTests: XCTestCase {
                     assertClose(tree.score(c, a), expected, tol, "\(ctx): score(\(areaId))")
                 }
 
+                // Importance of every active area (worked out for parents).
+                XCTAssertEqual(Set(tree.areas.map(\.id)), Set(exp.importances.keys), "\(ctx): areas with importance")
+                for (areaId, expected) in exp.importances {
+                    guard let a = tree.byId[areaId] else { XCTFail("\(ctx): unknown area \(areaId)"); continue }
+                    assertClose(tree.importance(c, a), expected, tol, "\(ctx): importance(\(areaId))")
+                }
+
                 // Wheel slices of every top-level area.
                 XCTAssertEqual(tree.tops.map(\.id).sorted(), exp.slices.keys.sorted(), "\(ctx): slice tops")
                 for (topId, expected) in exp.slices {
@@ -75,15 +82,14 @@ final class ScoringCasesTests: XCTestCase {
                     XCTAssertEqual(rows.map(\.areaId), f.rows.map(\.areaId), "\(sctx): order")
                     for (r, e) in zip(rows, f.rows) {
                         let rctx = "\(sctx) / \(e.areaId)"
+                        XCTAssertEqual(r.branchId, e.branchId, "\(rctx): branch")
                         assertClose(r.score, e.score, tol, "\(rctx): score")
-                        XCTAssertEqual(r.importance, e.importance, "\(rctx): importance")
+                        assertClose(r.importance, e.importance, tol, "\(rctx): importance")
                         assertClose(r.priority, e.priority, tol, "\(rctx): priority")
                         assertClose(r.scoreChange, e.scoreChange, tol, "\(rctx): scoreChange")
-                        XCTAssertEqual(r.importanceChange, e.importanceChange, "\(rctx): importanceChange")
+                        assertClose(r.importanceChange, e.importanceChange, tol, "\(rctx): importanceChange")
                         XCTAssertEqual(r.hot, e.hot, "\(rctx): hot")
-                        XCTAssertEqual(r.drag?.leafId, e.drag?.leafId, "\(rctx): drag leaf")
-                        assertClose(r.drag?.score, e.drag?.score, tol, "\(rctx): drag score")
-                        assertClose(r.drag?.weightedGap, e.drag?.weightedGap, tol, "\(rctx): drag weightedGap")
+                        XCTAssertEqual(r.warm, e.warm, "\(rctx): warm")
                     }
 
                     let ins = tree.insights(c, prev, scope: f.scope)
@@ -94,10 +100,10 @@ final class ScoringCasesTests: XCTestCase {
                         switch g {
                         case let .lowImportanceHighScore(_, score, importance):
                             assertClose(score, e.score, tol, "\(ictx): score")
-                            XCTAssertEqual(importance, e.importance, "\(ictx): importance")
+                            assertClose(importance, e.importance, tol, "\(ictx): importance")
                         case let .importanceRoseScoreDidNot(_, fromImportance, toImportance, fromScore, toScore):
-                            XCTAssertEqual(fromImportance, e.fromImportance, "\(ictx): fromImportance")
-                            XCTAssertEqual(toImportance, e.toImportance, "\(ictx): toImportance")
+                            assertClose(fromImportance, e.fromImportance, tol, "\(ictx): fromImportance")
+                            assertClose(toImportance, e.toImportance, tol, "\(ictx): toImportance")
                             assertClose(fromScore, e.fromScore, tol, "\(ictx): fromScore")
                             assertClose(toScore, e.toScore, tol, "\(ictx): toScore")
                         }
@@ -145,6 +151,7 @@ struct PerCheckIn: Decodable {
     let previousId: String?
     let overall: Double?
     let scores: [String: Double?]
+    let importances: [String: Double]
     let slices: [String: [SlicePair]]
     let focus: [FocusExpectation]
 }
@@ -169,28 +176,23 @@ struct FocusExpectation: Decodable {
 
 struct RowExpectation: Decodable {
     let areaId: String
+    let branchId: String
     let score: Double?
-    let importance: Int
+    let importance: Double
     let priority: Double
     let scoreChange: Double?
-    let importanceChange: Int
+    let importanceChange: Double
     let hot: Bool
-    let drag: DragExpectation?
-}
-
-struct DragExpectation: Decodable {
-    let leafId: String
-    let score: Double
-    let weightedGap: Double
+    let warm: Bool
 }
 
 struct InsightExpectation: Decodable {
     let kind: String
     let areaId: String
     let score: Double?
-    let importance: Int?
-    let fromImportance: Int?
-    let toImportance: Int?
+    let importance: Double?
+    let fromImportance: Double?
+    let toImportance: Double?
     let fromScore: Double?
     let toScore: Double?
 }

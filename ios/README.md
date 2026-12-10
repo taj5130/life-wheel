@@ -10,10 +10,6 @@ Scoring and the export file live in a small Foundation-only Swift package, `Life
 against the shared [`../spec/scoring-cases.json`](../spec/scoring-cases.json) and
 [`../spec/export-example.json`](../spec/export-example.json).
 
-> **Not compiled in the authoring environment.** This code was written in a Linux container without
-> Xcode or a Swift toolchain. Nothing here has been built or run yet. Expect to fix a few compile
-> errors on first build; see [Unverified](#unverified) for the likeliest spots.
-
 ## Layout
 
 | Path | What |
@@ -106,6 +102,24 @@ To turn it on:
 
 If the CloudKit store cannot be opened, the app falls back to the on-device store without sync.
 
+## Widget
+
+`LifeWheelWidget` (Home Screen small, medium and large; Lock Screen rectangular and circular)
+shows the wheel of the latest check-in and the areas to focus on. The medium and large sizes list
+every area; widgets can't scroll, so up and down arrows (an App Intent, iOS 17) page through the
+list, and each size remembers its page in the App Group. Whenever the app loads or changes
+its data it writes the areas and the last two check-ins to `widget.json` in the App Group
+`group.<bundle id>` (`Shared/WidgetSnapshot.swift`) and asks WidgetKit to redraw; the widget works
+everything out with LifeWheelCore, as the app does. `Shared/` (theme, wheel drawing, snapshot) is
+compiled into both targets.
+
+The App Group must be registered with Apple once before a device build will sign: open the project
+in Xcode, and under Signing & Capabilities for **LifeWheel** and for **LifeWheelWidget** add
+**App Groups** and tick `group.<your bundle id>`. Simulator builds need no registration.
+Opening the app with the `DEMO` argument writes demo data to the widget until the next normal launch.
+
+Colours picked in the app (Data › Colours) are kept in the App Group too, so the widget uses them.
+
 ## Export / Import / Erase (Data screen)
 
 Open it with the drive icon in the Wheel tab's header.
@@ -143,14 +157,13 @@ own iCloud (when enabled) or a file they export. App Store privacy label: "Data 
 
 ## Unverified
 
-Nothing has been compiled. What I am least sure of, roughly in order:
+The app and widget build with Xcode 16 and run in the simulator and on an iPhone (December 2026).
+Not yet looked at closely:
 
 1. **SwiftData + CloudKit details**: `ModelConfiguration(_:schema:isStoredInMemoryOnly:allowsSave:cloudKitDatabase:)`
    with `.private(...)` / `.none`, the `@Model` classes, and whether CloudKit accepts the schema at
    runtime (watch the console for "CloudKit integration requires…" errors on first launch with sync on).
-2. **xcconfig / XcodeGen wiring**: the nested `$(LIFEWHEEL_ENTITLEMENTS_$(ICLOUD_SYNC))` expansion,
-   `CODE_SIGN_ENTITLEMENTS` set from it, and `$(PRODUCT_BUNDLE_IDENTIFIER)` expanding inside the
-   entitlements file.
+2. **The widget's page arrows** have been drawn but not yet pressed on a Home Screen.
 3. **`fileExporter` / `fileImporter`** placement (they sit on different views of the Data sheet, to avoid
    the one-presentation-per-view problem) and whether the exporter adds ".json" to the default name.
 4. **Concurrency diagnostics.** The project builds in Swift 5 language mode (`SWIFT_VERSION: 5.0`).

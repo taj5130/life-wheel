@@ -164,7 +164,7 @@ private struct CheckInStepper: View {
         var parts: [String] = []
         if index == step { parts.append("Current step") }
         parts.append("Score \(Format.score(tree.score(live, area)))")
-        if draft.importance(of: area) == 0 { parts.append("not counted") }
+        if tree.importance(live, area) == 0 { parts.append("not counted") }
         return parts.joined(separator: " · ")
     }
 
@@ -212,19 +212,22 @@ private struct CheckInStepper: View {
     private func areaStep(_ top: Area, tree: AreaTree, live: CheckIn) -> some View {
         let isLeaf = !tree.hasKids(top.id)
 
-        // The step's own area: its importance chip, and its slider when it has no sub-areas.
+        // The step's own area: its importance chip and slider when it has no sub-areas; otherwise
+        // the importance its sub-areas give it.
         VStack(alignment: .leading, spacing: 8) {
-            ImportanceChip(area: top, value: draft.importance(of: top), isOpen: openImportance == top.id) {
-                toggleImportance(top.id)
-            }
-            if openImportance == top.id {
-                ImportancePicker(area: top, selection: importanceBinding(top))
-            }
             if isLeaf {
+                ImportanceChip(area: top, value: draft.importance(of: top), isOpen: openImportance == top.id) {
+                    toggleImportance(top.id)
+                }
+                if openImportance == top.id {
+                    ImportancePicker(area: top, selection: importanceBinding(top))
+                }
                 ScoreSlider(area: top, value: draft.score(of: top), binding: scoreBinding(top))
+            } else {
+                DerivedImportance(area: top, value: tree.importance(live, top))
             }
         }
-        .opacity(draft.importance(of: top) == 0 ? 0.55 : 1)
+        .opacity(tree.importance(live, top) == 0 ? 0.55 : 1)
         .padding(.bottom, 8)
 
         if !isLeaf {
@@ -235,7 +238,7 @@ private struct CheckInStepper: View {
                     depth: row.depth,
                     hasKids: tree.hasKids(row.area.id),
                     score: tree.hasKids(row.area.id) ? tree.score(live, row.area) : Optional(draft.score(of: row.area)),
-                    importance: draft.importance(of: row.area),
+                    importance: tree.hasKids(row.area.id) ? tree.importance(live, row.area) : Double(draft.importance(of: row.area)),
                     isCollapsed: collapsed.contains(row.area.id),
                     isImportanceOpen: openImportance == row.area.id,
                     onToggleCollapsed: { toggleCollapsed(row.area.id) },
@@ -347,14 +350,15 @@ private struct CheckInStepper: View {
 // MARK: - Rows
 
 /// A row inside a step: a bottom-level area (name, chip, score, slider) or a parent group header
-/// (collapse chevron, chip, live score). Indented with a thin rule below the first level.
+/// (collapse chevron, the importance its sub-areas give it, live score). Indented with a thin rule below the first level.
 private struct StepRow: View {
     let area: Area
     /// 1 for the step area's children.
     let depth: Int
     let hasKids: Bool
     let score: Double?
-    let importance: Int
+    /// Rated for a bottom-level area, worked out for a parent.
+    let importance: Double
     let isCollapsed: Bool
     let isImportanceOpen: Bool
     let onToggleCollapsed: () -> Void
@@ -380,15 +384,20 @@ private struct StepRow: View {
                                 Image(systemName: "chevron.down")
                                     .imageScale(.small)
                                     .rotationEffect(.degrees(isCollapsed ? -90 : 0))
-                                Text(area.name)
-                                    .multilineTextAlignment(.leading)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text(area.name)
+                                        .multilineTextAlignment(.leading)
+                                    Text("importance \(Format.importance(importance))")
+                                        .font(Typo.small)
+                                        .foregroundStyle(Palette.mut)
+                                }
                             }
                             .foregroundStyle(Palette.ink)
                             .frame(minHeight: Metrics.minTouch)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(area.name)
+                        .accessibilityLabel("\(area.name), importance \(Format.importance(importance)) from its sub-areas")
                         .accessibilityValue(isCollapsed ? "collapsed" : "expanded")
                         .accessibilityHint("Shows or hides its sub-areas")
                     } else {
@@ -398,7 +407,9 @@ private struct StepRow: View {
                             .accessibilityHidden(true)
                     }
                     Spacer(minLength: 4)
-                    ImportanceChip(area: area, value: importance, isOpen: isImportanceOpen, onTap: onToggleImportance)
+                    if !hasKids {
+                        ImportanceChip(area: area, value: Int(importance), isOpen: isImportanceOpen, onTap: onToggleImportance)
+                    }
                     Text(Format.score(score))
                         .font(Typo.section.monospacedDigit())
                         .foregroundStyle(hasKids ? Palette.mut : Palette.ink)
@@ -409,7 +420,7 @@ private struct StepRow: View {
                 }
                 .font(Typo.body)
 
-                if isImportanceOpen {
+                if isImportanceOpen && !hasKids {
                     ImportancePicker(area: area, selection: importanceBinding)
                 }
                 if !hasKids {
@@ -420,6 +431,27 @@ private struct StepRow: View {
             .opacity(importance == 0 ? 0.55 : 1)
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// "Importance 4, from its sub-areas": a parent's importance, which is worked out, not chosen.
+private struct DerivedImportance: View {
+    let area: Area
+    let value: Double
+
+    var body: some View {
+        Text(value == 0
+             ? "Importance 0: every sub-area is at 0"
+             : "Importance \(Format.importance(value)), from its sub-areas")
+            .font(Typo.small.weight(.medium))
+            .monospacedDigit()
+            .foregroundStyle(Palette.mut)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .overlay(Capsule().strokeBorder(Palette.line))
+            .frame(minHeight: Metrics.minTouch)
+            .accessibilityLabel("Importance of \(area.name)")
+            .accessibilityValue("\(Format.importance(value)), the average of its sub-areas")
     }
 }
 
@@ -502,6 +534,7 @@ private struct ReviewChange: Identifiable {
     let topIndex: Int
     let from: Double?
     let to: Double?
+    /// Only bottom-level areas report an importance change (a parent's follows from them).
     let importanceFrom: Int
     let importanceTo: Int
     var id: String { area.id }
@@ -637,8 +670,9 @@ private struct ReviewStep: View {
             for area in [top] + tree.descendants(of: top.id) {
                 let s = tree.score(live, area)
                 let ps = tree.score(previous, area)
-                let w = tree.importance(live, area)
-                let pw = tree.importance(previous, area)
+                let rated = !tree.hasKids(area.id)
+                let w = rated ? tree.ownImportance(live, area) : 0
+                let pw = rated ? tree.ownImportance(previous, area) : 0
                 var scoreChanged = false
                 if let s, let ps { scoreChanged = Format.round1(s) != Format.round1(ps) }
                 if scoreChanged || w != pw {

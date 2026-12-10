@@ -157,22 +157,40 @@ struct KPIHeader: View {
 struct WheelLegend: View {
     var body: some View {
         // One line when it fits; stacked at large text sizes.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { width; previous }
-            VStack(alignment: .leading, spacing: 4) { width; previous }
+        VStack(alignment: .leading, spacing: 6) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { width; previous }
+                VStack(alignment: .leading, spacing: 4) { width; previous }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { focusNow; worthToo }
+                VStack(alignment: .leading, spacing: 4) { focusNow; worthToo }
+            }
         }
         .font(Typo.small)
         .foregroundStyle(Palette.mut)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Legend: wedge width is importance, fill is score, the thin line is the previous check-in. Tap a sliced wedge to open it.")
+        .accessibilityLabel("Legend: wedge width is importance, fill is score, the thin line is the previous check-in. Coral is where to focus now, soft coral is worth working on too. Tap a sliced wedge to open it.")
     }
 
     private var width: some View {
         HStack(spacing: 6) {
             RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(Palette.pet)
+                .fill(Palette.fine)
                 .frame(width: 16, height: 8)
             Text("Width = importance, fill = score")
+        }
+    }
+
+    private var focusNow: some View { swatch(Palette.acc, "Focus now") }
+    private var worthToo: some View { swatch(Palette.accSoft, "Worth working on too") }
+
+    private func swatch(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(color)
+                .frame(width: 16, height: 8)
+            Text(text)
         }
     }
 

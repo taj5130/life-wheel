@@ -10,6 +10,10 @@ public struct WheelLayout: Sendable {
         public let start: Double
         public let end: Double
         public let score: Double?
+        /// One of the areas to focus on: drawn in coral.
+        public let hot: Bool
+        /// Next in line after those: drawn in soft coral.
+        public var warm: Bool = false
     }
 
     public struct Wedge: Hashable, Sendable, Identifiable {
@@ -24,7 +28,8 @@ public struct WheelLayout: Sendable {
         public let mid: Double
         public let score: Double?
         public let previousScore: Double?
-        public let importance: Int
+        public let importance: Double
+        /// Holds at least one of the areas to focus on (its label is coral).
         public let hot: Bool
         public let hasKids: Bool
         public let slices: [Slice]
@@ -102,7 +107,7 @@ public struct WheelLayout: Sendable {
         levelCount = level.count
         let visible = level.filter { tree.importance(c, $0) > 0 }
         zeroAreas = level.filter { tree.importance(c, $0) == 0 }
-        let totalImportance = Double(visible.reduce(0) { $0 + tree.importance(c, $1) })
+        let totalImportance = visible.reduce(0.0) { $0 + tree.importance(c, $1) }
         let tw = totalImportance > 0 ? totalImportance : 1
         let narrow = W < 520
         let labelRoom: Double = narrow ? (visible.count <= 4 ? 100 : 56) : 128
@@ -112,13 +117,15 @@ public struct WheelLayout: Sendable {
         centre = tree.scopeScore(c, scopeId)
 
         let focus = tree.focus(c, p, scope: scopeId)
-        let hotIds = Set(focus.filter { $0.hot }.map { $0.areaId })
+        let hotLeaves = Set(focus.filter { $0.hot }.map { $0.areaId })
+        let hotWedges = Set(focus.filter { $0.hot }.map { $0.branchId })
+        let warmLeaves = Set(focus.filter { $0.warm }.map { $0.areaId })
 
         var wedges: [Wedge] = []
         var labels: [Label] = []
         var a = -Double.pi / 2
         for area in visible {
-            let span = 2 * Double.pi * Double(tree.importance(c, area)) / tw
+            let span = 2 * Double.pi * tree.importance(c, area) / tw
             let gp = min(0.025, span * 0.08)
             let a0 = a + gp, a1 = a + span - gp, m = a + span / 2
             let rawStart = a
@@ -134,10 +141,10 @@ public struct WheelLayout: Sendable {
                 let label = l.area.id == area.id
                     ? area.name
                     : ([area.name] + tree.pathNames(from: area.id, to: l.area.id)).joined(separator: " › ")
-                slices.append(Slice(leafId: l.area.id, label: label, start: start, end: end, score: tree.score(c, l.area)))
+                slices.append(Slice(leafId: l.area.id, label: label, start: start, end: end, score: tree.score(c, l.area), hot: hotLeaves.contains(l.area.id), warm: warmLeaves.contains(l.area.id)))
                 b += sub
             }
-            let hot = hotIds.contains(area.id)
+            let hot = hotWedges.contains(area.id)
             wedges.append(Wedge(
                 areaId: area.id, name: area.name, rawStart: rawStart, rawEnd: a, start: a0, end: a1, mid: m,
                 score: s, previousScore: tree.score(p, area), importance: tree.importance(c, area),

@@ -2,6 +2,7 @@ import Foundation
 import LifeWheelCore
 import Observation
 import SwiftUI
+import WidgetKit
 
 enum AppTab: Hashable {
     case wheel, checkIn, history, areas
@@ -117,6 +118,20 @@ final class AppModel {
             checkInStep = 0
         }
         if !draftDirty && draft?.editingId == nil { draft = nil }
+        publishToWidget()
+    }
+
+    /// Leaves the latest check-ins where the widget reads them, and redraws it when they changed.
+    private func publishToWidget() {
+        guard !AppConfig.isPreview else { return }
+        let last = checkIns.last
+        let snapshot = WidgetSnapshot(
+            areas: allAreas,
+            latest: last,
+            previous: last.flatMap { previous(of: $0) },
+            checkInCount: checkIns.count
+        )
+        if snapshot.write() { WidgetCenter.shared.reloadAllTimelines() }
     }
 
     /// The nearest level at or above `scope` that still exists and has sub-areas.

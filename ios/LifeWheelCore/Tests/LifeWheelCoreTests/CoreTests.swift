@@ -58,8 +58,10 @@ final class DraftTests: XCTestCase {
         XCTAssertEqual(d.scores["m"], 7)
         XCTAssertEqual(d.scores["w"], 3)
         XCTAssertNil(d.scores["h"])
-        XCTAssertEqual(d.importance["h"], 2)
+        // A parent is not rated: its importance comes from Sleep (4) and Movement (3).
+        XCTAssertNil(d.importance["h"])
         XCTAssertEqual(d.importance["s"], 4)
+        XCTAssertEqual(tree.importance(d.asCheckIn(tree: tree), tree.byId["h"]!), 3.5)
 
         let empty = CheckInDraft.new(tree: tree, base: nil, date: "2026-02-01")
         XCTAssertEqual(empty.scores["w"], 5)
@@ -79,7 +81,9 @@ final class DraftTests: XCTestCase {
         XCTAssertEqual(items["h"]?.note, "slept badly")
         XCTAssertNil(items["s"]?.note)
         XCTAssertNil(items["w"]?.note)
-        XCTAssertEqual(items["h"]?.importance, 5)
+        // Stored for a parent: its worked-out importance (3.5) rounded; never read back.
+        XCTAssertEqual(items["h"]?.importance, 4)
+        XCTAssertEqual(items["s"]?.importance, 4)
     }
 }
 
