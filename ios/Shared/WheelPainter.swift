@@ -54,7 +54,7 @@ enum WheelPainter {
         }
     }
 
-    /// One filled sector per leaf slice, radius by the leaf's score; coral for an area to focus on.
+    /// One filled sector per leaf slice, radius by the leaf's score; red for an area to focus on.
     static func drawWedges(_ context: GraphicsContext, _ l: WheelLayout) {
         for w in l.wedges {
             for s in w.slices {

@@ -170,7 +170,7 @@ struct WheelLegend: View {
         .font(Typo.small)
         .foregroundStyle(Palette.mut)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Legend: wedge width is importance, fill is score, the thin line is the previous check-in. Coral is where to focus now, soft coral is worth working on too. Tap a sliced wedge to open it.")
+        .accessibilityLabel("Legend: wedge width is importance, fill is score, the thin line is the previous check-in. Red is where to focus now, orange is worth working on too. Tap a sliced wedge to open it.")
     }
 
     private var width: some View {

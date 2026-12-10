@@ -2,7 +2,7 @@
 """Draws the Life Wheel icon and writes every size the three apps use.
 
 The icon is the app's own chart: wedges as wide as their importance, filled
-as far as their score, one in magenta (the area to focus on) and one in gold (worth working on too). All geometry is
+as far as their score, one in red (the area to focus on) and one in orange (worth working on too). All geometry is
 here, so every platform's icon is the same drawing.
 
     python3 icon/make_icons.py        (needs rsvg-convert: brew install librsvg)
@@ -17,10 +17,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.join(ROOT, "icon")
 
 # Spec section 6 colours.
-LIGHT = dict(bg_top="#135A80", bg_bottom="#0C4767", pet="#28A9C3", acc="#C247A5", warm="#E1AA14", well="#FFFFFF", well_alpha=0.10, hole="#0C4767")
-DARK = dict(bg_top="#1A1E2C", bg_bottom="#0B0D14", pet="#5CC6DB", acc="#E07CC6", warm="#F0C04A", well="#FFFFFF", well_alpha=0.08, hole="#10121A")
+# On the navy tile the app's own blue (#126995) and red (#A10000) are too dark to read, so the
+# light icon uses their dark-mode versions; orange is the app's own.
+LIGHT = dict(bg_top="#135A80", bg_bottom="#0C4767", pet="#3F9BCB", acc="#EF5B50", warm="#EC953B", well="#FFFFFF", well_alpha=0.10, hole="#0C4767")
+DARK = dict(bg_top="#1A1E2C", bg_bottom="#0B0D14", pet="#3F9BCB", acc="#EF5B50", warm="#F5AE62", well="#FFFFFF", well_alpha=0.08, hole="#10121A")
 
-# (importance, score); the coral one is the low score at high importance.
+# (importance, score); the red one is the low score at high importance.
 WEDGES = [(5, 9.0), (5, 5.4), (3, 8.4), (4, 7.0), (2, 9.6), (3, 6.2), (3, 8.6)]
 HOT = 1
 WARM = 5  # saffron: worth working on too
@@ -102,8 +104,8 @@ def favicon_svg():
         f'<path class="{k}" d="{d}"/>' for k, d in petals(32, 32, 29, 7, 5, 1.6))
     WEDGES, HOT = keep
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-            "<style>.well{fill:#0C4767;fill-opacity:.12}.pet{fill:#28A9C3}.warm{fill:#E1AA14}.hot{fill:#C247A5}"
-            "@media (prefers-color-scheme:dark){.well{fill:#fff;fill-opacity:.12}.pet{fill:#5CC6DB}.warm{fill:#F0C04A}.hot{fill:#E07CC6}}</style>"
+            "<style>.well{fill:#0C4767;fill-opacity:.12}.pet{fill:#126995}.warm{fill:#EC953B}.hot{fill:#A10000}"
+            "@media (prefers-color-scheme:dark){.well{fill:#fff;fill-opacity:.12}.pet{fill:#3F9BCB}.warm{fill:#F5AE62}.hot{fill:#EF5B50}}</style>"
             f"{body}</svg>")
 
 
@@ -168,7 +170,7 @@ def main():
     # Android: adaptive icon (vector) with its own monochrome layer for themed icons.
     res = os.path.join(ROOT, "android/app/src/main/res")
     write(os.path.join(res, "drawable/ic_launcher_foreground.xml"),
-          android_vector({"well", "pet", "warm", "hot"}, {"well": "#FFFFFF", "pet": "#28A9C3", "warm": "#E1AA14", "hot": "#C247A5"}, {"well": "0.10"}))
+          android_vector({"well", "pet", "warm", "hot"}, {"well": "#FFFFFF", "pet": LIGHT["pet"], "warm": LIGHT["warm"], "hot": LIGHT["acc"]}, {"well": "0.10"}))
     write(os.path.join(res, "drawable/ic_launcher_monochrome.xml"),
           android_vector({"pet", "warm", "hot"}, {"pet": "#FFFFFFFF", "warm": "#FFFFFFFF", "hot": "#FFFFFFFF"}))
     write(os.path.join(res, "drawable/ic_launcher_background.xml"), """<?xml version="1.0" encoding="utf-8"?>

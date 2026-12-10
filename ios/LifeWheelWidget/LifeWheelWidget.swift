@@ -272,7 +272,7 @@ struct PageArrow: View {
 }
 
 /// One line per area: "Health & body › **Sleep**" and its score, with a thin priority bar on the
-/// large widget. Coral names are the ones to focus on now; importance 0 is faded, as in the app.
+/// large widget. Red names are the ones to focus on now; importance 0 is faded, as in the app.
 struct CompactFocusLine: View {
     let facts: WheelFacts
     let row: FocusRow

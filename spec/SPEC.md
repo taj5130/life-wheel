@@ -129,7 +129,7 @@ Bottom tab bar with four tabs (web: a top bar with the same four, becoming a bot
 - A level trail when drilled in: "All areas › Health & body › Sleep" (each part tappable).
 - The wheel (section 5), square, as large as fits. Tapping a wedge that has sub-areas drills in.
 - Under it: "Left off the wheel at importance 0: …" when relevant, and the legend: "Width =
-  importance, fill = score · Previous" and "Focus now (magenta) · Worth working on too (gold)", the first swatch in `fine`.
+  importance, fill = score · Previous" and "Focus now (red) · Worth working on too (orange)", the first swatch in `fine`.
 - **Where to focus** (for the current level): headline "Next: **Consistent bedtime** (Health & body
   › Sleep), then Partner & love." Then ranked rows, one per bottom-level area: name, the path above
   it in small text ("Health & body › Sleep", omitted for a top-level area), "score ±change ·
@@ -213,7 +213,7 @@ Drawn for one level (the scope's children), at the check-in being viewed (or the
 - Each wedge: a full-radius background sector (`pet` at 7% opacity), then one filled sector per leaf
   slice (angle ∝ share, small gap `min(0.007 rad, 12% of slice)` between slices), radius by the
   leaf's score. Fill `fine`, `acc` if that slice's bottom-level area is hot (so a hot sub-area shows
-  as one magenta slice inside a teal wedge), or `accSoft` if it is warm. Labels use `acc` for hot only.
+  as one red slice inside a blue wedge), or `accSoft` if it is warm. Labels use `acc` for hot only.
 - Previous check-in: thin arc (`ink`, 40% opacity) across the wedge at the previous score.
 - Label outside at the mid-angle, `R + 10` away: name (wrapped by word onto up to two lines; "…" only when a single word or a third line would not fit) and score in bold
   (`acc` if any hot row has this wedge as its `branchId`). Anchor start/middle/end by side.
@@ -230,9 +230,9 @@ Drawn for one level (the scope's children), at the check-in being viewed (or the
 | line | #E2E5ED | #272B39 | rules, borders |
 | pane | #F4F5F9 | #171A25 | cards, inputs |
 | pet | #0C4767 | #6FA8D2 | navy: primary buttons, links, sliders, tab bar (never the wheel's fill) |
-| fine | #28A9C3 | #5CC6DB | teal: wheel fill and bars for an area that is fine (fills only, never text) |
-| acc | #C247A5 | #E07CC6 | magenta: "focus now" fills, names and scores; negative change |
-| accSoft | #E1AA14 | #F0C04A | gold: "worth working on too" (fills and bars only, never text) |
+| fine | #126995 | #3F9BCB | blue: wheel fill and bars for an area that is fine (fills only, never text) |
+| acc | #A10000 | #EF5B50 | red: "focus now" fills, names and scores; negative change |
+| accSoft | #EC953B | #F5AE62 | orange: "worth working on too" (fills and bars only, never text) |
 | up | #1D7A46 | #5FD08F | positive change |
 
 Type: web uses Sora (headings, numbers) and Inter (text) from Google Fonts. iOS and Android use the

@@ -19,9 +19,9 @@ enum Palette {
     static var fine: Color { picked(.fine) ?? defaultFine }
 
     static let defaultPet = dynamic(light: 0x0C4767, dark: 0x6FA8D2)
-    static let defaultAcc = dynamic(light: 0xC247A5, dark: 0xE07CC6)
-    static let defaultAccSoft = dynamic(light: 0xE1AA14, dark: 0xF0C04A)
-    static let defaultFine = dynamic(light: 0x28A9C3, dark: 0x5CC6DB)
+    static let defaultAcc = dynamic(light: 0xA10000, dark: 0xEF5B50)
+    static let defaultAccSoft = dynamic(light: 0xEC953B, dark: 0xF5AE62)
+    static let defaultFine = dynamic(light: 0x126995, dark: 0x3F9BCB)
 
     static func defaultColor(_ role: PaletteRole) -> Color {
         switch role {
