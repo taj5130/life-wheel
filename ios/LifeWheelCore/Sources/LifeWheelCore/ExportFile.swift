@@ -15,9 +15,18 @@ public struct ExportArea: Hashable, Sendable {
     public var archivedAt: String?
     public var createdAt: String
     public var updatedAt: String
+    /// Other areas it also shows under (see `Area.alsoUnder`). Written only when there are any.
+    public var alsoUnder: [String]
+    /// "score" or "fading" (see `AreaKind`); only "fading" is written.
+    public var kind: AreaKind
+    /// Whole days; written for a fading area.
+    public var everyDays: Int
+    /// ISO 8601 timestamps of each "Did it"; written when there are any.
+    public var doneAt: [String]
 
     public init(id: String, parentId: String?, name: String, sortOrder: Int, defaultImportance: Int,
-                archivedAt: String?, createdAt: String, updatedAt: String) {
+                archivedAt: String?, createdAt: String, updatedAt: String, alsoUnder: [String] = [],
+                kind: AreaKind = .score, everyDays: Int = Int(Fading.defaultEvery), doneAt: [String] = []) {
         self.id = id
         self.parentId = parentId
         self.name = name
@@ -26,12 +35,17 @@ public struct ExportArea: Hashable, Sendable {
         self.archivedAt = archivedAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.alsoUnder = alsoUnder
+        self.kind = kind
+        self.everyDays = everyDays
+        self.doneAt = doneAt
     }
 
     /// The in-memory shape used for scoring.
     public var area: Area {
         Area(id: id, parentId: parentId, name: name, sortOrder: sortOrder,
-             defaultImportance: defaultImportance, archived: archivedAt != nil)
+             defaultImportance: defaultImportance, archived: archivedAt != nil, alsoUnder: alsoUnder,
+             kind: kind, everyDays: Double(everyDays), doneAt: doneAt.compactMap(ExportCodec.date(fromTimestamp:)).sorted())
     }
 }
 
@@ -229,7 +243,7 @@ public enum ExportCodec {
     }
 
     private static func areaJSON(_ a: ExportArea) -> Out {
-        let pairs: [(String, Out)] = [
+        var pairs: [(String, Out)] = [
             ("id", .string(a.id)),
             ("parentId", nullable(a.parentId)),
             ("name", .string(a.name)),
@@ -239,6 +253,16 @@ public enum ExportCodec {
             ("createdAt", .string(a.createdAt)),
             ("updatedAt", .string(a.updatedAt)),
         ]
+        if !a.alsoUnder.isEmpty {
+            pairs.insert(("alsoUnder", .array(a.alsoUnder.map { .string($0) })), at: 2)
+        }
+        if a.kind == .fading {
+            pairs.append(("kind", .string(a.kind.rawValue)))
+            pairs.append(("everyDays", .int(a.everyDays)))
+        }
+        if !a.doneAt.isEmpty {
+            pairs.append(("doneAt", .array(a.doneAt.map { .string($0) })))
+        }
         return .object(pairs)
     }
 
@@ -467,7 +491,17 @@ public enum ExportCodec {
                 defaultImportance: defaultImportance[i],
                 archivedAt: nonEmptyString(o["archivedAt"]),
                 createdAt: nonEmptyString(o["createdAt"]) ?? exportedAt,
-                updatedAt: nonEmptyString(o["updatedAt"]) ?? exportedAt
+                updatedAt: nonEmptyString(o["updatedAt"]) ?? exportedAt,
+                alsoUnder: links(o["alsoUnder"], of: areaIds[i], in: idSet),
+                kind: string(o["kind"]).flatMap(AreaKind.init(rawValue:)) ?? .score,
+                everyDays: integer(o["everyDays"]).map { max(1, min(3650, $0)) } ?? Int(Fading.defaultEvery),
+                doneAt: {
+                    guard case let .array(list)? = o["doneAt"] else { return [] }
+                    return list.compactMap { x in
+                        if case let .string(t) = x, ExportCodec.date(fromTimestamp: t) != nil { return t }
+                        return nil
+                    }
+                }()
             ))
         }
         var checkIns: [ExportCheckIn] = []
@@ -516,6 +550,16 @@ public enum ExportCodec {
     private static func string(_ v: JSONValue?) -> String? {
         guard case let .string(s)? = v else { return nil }
         return s
+    }
+
+    /// An area's `alsoUnder`: ids of other areas in the file, without repeats; anything else is dropped.
+    private static func links(_ v: JSONValue?, of id: String, in ids: Set<String>) -> [String] {
+        guard case let .array(list)? = v else { return [] }
+        var out: [String] = []
+        for x in list {
+            if case let .string(p) = x, p != id, ids.contains(p), !out.contains(p) { out.append(p) }
+        }
+        return out
     }
 
     private static func nonEmptyString(_ v: JSONValue?) -> String? {

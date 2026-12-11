@@ -114,6 +114,25 @@ final class WheelLayoutTests: XCTestCase {
         XCTAssertEqual(w.labels.first?.anchor, .start)
     }
 
+    func testLongNameStaysOutsideWhenTheRoomIsFixed() {
+        let areas = [
+            Area(id: "a", parentId: nil, name: "Satisfaction", sortOrder: 0, defaultImportance: 1),
+            Area(id: "b", parentId: nil, name: "Pay", sortOrder: 1, defaultImportance: 1),
+        ]
+        let tree = AreaTree(areas)
+        let c = CheckIn(id: "c", date: "2026-01-01", createdAt: "x", items: [
+            "a": CheckInItem(score: 7, importance: 1), "b": CheckInItem(score: 8, importance: 1),
+        ])
+        // The room a busier level would get (56) keeps the wheel large and leaves ~42 pt beside it.
+        let w = WheelLayout(tree: tree, checkIn: c, previous: nil, scope: nil, width: 400, height: 400, labelRoom: 56)
+        XCTAssertEqual(w.R, 144, accuracy: 1e-9)
+        let sat = w.labels.first { $0.areaId == "a" }!
+        XCTAssertEqual(sat.anchor, .start)
+        XCTAssertGreaterThan(sat.x - w.cx, w.R) // beside the wheel, not over it
+        XCTAssertFalse(sat.lines.contains { $0.text.hasSuffix("…") })
+        XCTAssertEqual(sat.lines.map(\.text).joined().replacingOccurrences(of: "-", with: ""), "Satisfaction")
+    }
+
     /// 7 pt per character, 8 pt per bold character: predictable widths for the label tests.
     private let fixed: WheelLayout.Measure = { s, bold in Double(s.count) * (bold ? 8 : 7) }
 
@@ -136,14 +155,27 @@ final class WheelLayoutTests: XCTestCase {
     }
 
     func testLabelTruncatesOnlyWhatCannotWrap() {
-        // More than two lines' worth: the second line takes the rest and is truncated.
-        let parts = WheelLayout.labelLines(name: "Home and family and friends", value: "5", room: 60, measure: fixed)
-        XCTAssertEqual(parts.map(\.text), ["Home and", "family…", ""])
+        // More than four lines' worth: the fourth line takes the rest and is truncated.
+        let parts = WheelLayout.labelLines(name: "Home and family and all of my friends", value: "5", room: 60, measure: fixed)
+        XCTAssertEqual(parts.map(\.text), ["Home and", "family", "and all", "of my f…", ""])
         XCTAssertEqual(parts.last?.value, "5")
-        // A single long word.
-        let word = WheelLayout.labelLines(name: "Supercalifragilistic", value: "5", room: 50, measure: fixed)
-        XCTAssertEqual(word.first?.text, "Superc…")
+    }
+
+    func testLongWordBreaksWithAHyphen() {
+        // "Satisfaction" (84) is wider than 50: it is broken, every piece fits, nothing is lost.
+        let word = WheelLayout.labelLines(name: "Satisfaction", value: "7", room: 50, measure: fixed)
+        XCTAssertEqual(word.map(\.text), ["Satis-", "faction", ""])
+        XCTAssertEqual(word.last?.value, "7")
         XCTAssertTrue(word.allSatisfy { fixed($0.text, false) <= 50 })
+        // Two long words: nothing cut off.
+        let two = WheelLayout.labelLines(name: "Consistent bedtime", value: "5", room: 50, measure: fixed)
+        XCTAssertFalse(two.contains { $0.text.hasSuffix("…") })
+        XCTAssertEqual(two.map(\.text).joined(separator: " ").replacingOccurrences(of: "- ", with: ""), "Consistent bedtime ")
+        // A long word after a short one starts on a line of its own.
+        XCTAssertEqual(
+            WheelLayout.labelLines(name: "Job satisfaction", value: "7", room: 50, measure: fixed).map(\.text),
+            ["Job", "satis-", "faction", ""]
+        )
     }
 
     func testSideLabelLinesAreCentred() {
@@ -174,5 +206,124 @@ final class WheelLayoutTests: XCTestCase {
     func testTruncate() {
         XCTAssertEqual(WheelLayout.truncate("Home & surroundings", to: 8), "Home &…")
         XCTAssertEqual(WheelLayout.truncate("Money", to: 8), "Money")
+    }
+}
+
+final class LinkTests: XCTestCase {
+    // Reading has Fiction and SE books; SE books also shows under Software engineering (with Code).
+    let areas = [
+        Area(id: "r", parentId: nil, name: "Reading", sortOrder: 0, defaultImportance: 3),
+        Area(id: "rf", parentId: "r", name: "Fiction", sortOrder: 0, defaultImportance: 3),
+        Area(id: "rb", parentId: "r", name: "SE books", sortOrder: 1, defaultImportance: 3, alsoUnder: ["s"]),
+        Area(id: "s", parentId: nil, name: "Software engineering", sortOrder: 1, defaultImportance: 3),
+        Area(id: "sc", parentId: "s", name: "Code", sortOrder: 0, defaultImportance: 3),
+    ]
+
+    func testLinkedAreaCountsTowardBothParents() {
+        let tree = AreaTree(areas)
+        XCTAssertEqual(tree.kidsOf("s").map(\.id), ["sc", "rb"])
+        XCTAssertTrue(tree.isLink("rb", under: "s"))
+        XCTAssertFalse(tree.isLink("rb", under: "r"))
+        let c = CheckIn(id: "c", date: "2026-01-01", createdAt: "x", items: [
+            "rf": CheckInItem(score: 8, importance: 3),
+            "rb": CheckInItem(score: 2, importance: 3),
+            "sc": CheckInItem(score: 6, importance: 3),
+        ])
+        XCTAssertEqual(tree.score(c, tree.byId["r"]!), 5)
+        XCTAssertEqual(tree.score(c, tree.byId["s"]!), 4)
+        // Listed once in focus, in its own branch.
+        let focus = tree.focus(c, nil)
+        XCTAssertEqual(focus.filter { $0.areaId == "rb" }.map(\.branchId), ["r"])
+        // Inside Software engineering it is there, with the path through the link.
+        let inner = tree.focus(c, nil, scope: "s")
+        XCTAssertEqual(Set(inner.map(\.areaId)), ["sc", "rb"])
+        XCTAssertEqual(tree.pathNames(from: "s", to: "rb"), ["SE books"])
+        // Rows stay unique.
+        let rows = tree.flattened()
+        XCTAssertEqual(rows.filter { $0.area.id == "rb" }.map(\.isLink), [false, true])
+        XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
+    }
+
+    func testLinksThatWouldLoopAreIgnored() {
+        var list = areas
+        list[0].alsoUnder = ["rb"]                    // Reading inside its own sub-area
+        list[2].alsoUnder = ["s", "r", "rb", "nope"]  // own parent, itself, a missing area
+        let tree = AreaTree(list)
+        XCTAssertEqual(tree.kidsOf("rb").map(\.id), [])
+        XCTAssertEqual(tree.linkedParents(of: "rb").map(\.id), ["s"])
+        XCTAssertEqual(tree.linkedParents(of: "r").map(\.id), [])
+    }
+
+    func testLinksRoundTripThroughExport() throws {
+        let records = areas.map {
+            ExportArea(id: $0.id, parentId: $0.parentId, name: $0.name, sortOrder: $0.sortOrder,
+                       defaultImportance: $0.defaultImportance, archivedAt: nil,
+                       createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z",
+                       alsoUnder: $0.alsoUnder)
+        }
+        let file = ExportFile(exportedAt: "2026-01-01T00:00:00.000Z", areas: records, checkIns: [])
+        let text = ExportCodec.encodeString(file)
+        XCTAssertEqual(text.components(separatedBy: "alsoUnder").count, 2) // only where there are links
+        let back = try ExportCodec.decode(Data(text.utf8))
+        XCTAssertEqual(back.areas.first { $0.id == "rb" }?.alsoUnder, ["s"])
+    }
+}
+
+final class FadingTests: XCTestCase {
+    let day = 86_400.0
+
+    func testStaysAtTenUntilDueThenFades() {
+        XCTAssertEqual(Fading.value(daysSince: 0, every: 7), 10)
+        XCTAssertEqual(Fading.value(daysSince: 7, every: 7), 10)
+        XCTAssertEqual(Fading.value(daysSince: 10.5, every: 7), 7.5, accuracy: 1e-9)
+        XCTAssertEqual(Fading.value(daysSince: 14, every: 7), 0)
+    }
+
+    func testNowAndAverages() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var a = Area(id: "d", parentId: nil, name: "Dusting", sortOrder: 0, defaultImportance: 3, kind: .fading, everyDays: 10)
+        XCTAssertNil(Fading.now(a, at: now))
+        // Done 40 and 0 days ago: 10 now, but the month remembers the time it was at 0.
+        a.doneAt = [now.addingTimeInterval(-40 * day), now]
+        XCTAssertEqual(Fading.now(a, at: now), 10)
+        XCTAssertEqual(Fading.average(a, overDays: 30, at: now)!, 2.3, accuracy: 0.1) // 10 days fading (mean 6.7), 20 at 0
+        // Done weekly for a month, every 10 days: always 10.
+        a.doneAt = stride(from: 35.0, through: 0, by: -7).map { now.addingTimeInterval(-$0 * day) }
+        XCTAssertEqual(Fading.average(a, overDays: 30, at: now)!, 10, accuracy: 1e-9)
+    }
+
+    func testFramedWheel() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let tree = AreaTree([
+            Area(id: "s", parentId: nil, name: "Sleep", sortOrder: 0, defaultImportance: 3),
+            Area(id: "d", parentId: nil, name: "Dusting", sortOrder: 1, defaultImportance: 3, kind: .fading,
+                 everyDays: 7, doneAt: [now.addingTimeInterval(-10.5 * day)]),
+        ])
+        func c(_ date: String, _ s: Double) -> CheckIn {
+            CheckIn(id: date, date: date, createdAt: date, items: ["s": CheckInItem(score: s, importance: 3), "d": CheckInItem(score: 2, importance: 3)])
+        }
+        let list = [c("2026-01-01", 2), c("2026-12-01", 6), c("2026-12-10", 8)]
+        let right = tree.framed(.now, checkIns: list, today: "2026-12-11", at: now)!
+        XCTAssertEqual(right.items["s"]?.score, 8)
+        XCTAssertEqual(right.items["d"]!.score!, 7.5, accuracy: 1e-9)
+        let month = tree.framed(.month, checkIns: list, today: "2026-12-11", at: now)!
+        XCTAssertEqual(month.items["s"]?.score, 7)
+        let year = tree.framed(.year, checkIns: list, today: "2026-12-11", at: now)!
+        XCTAssertEqual(year.items["s"]!.score!, 16.0 / 3, accuracy: 1e-9)
+    }
+
+    func testFadingAreaRoundTripsAndStartsDrafts() throws {
+        let t = "2026-12-01T09:00:00.000Z"
+        let rec = ExportArea(id: "d", parentId: nil, name: "Dusting", sortOrder: 0, defaultImportance: 3, archivedAt: nil,
+                             createdAt: t, updatedAt: t, kind: .fading, everyDays: 4, doneAt: [t])
+        let text = ExportCodec.encodeString(ExportFile(exportedAt: t, areas: [rec], checkIns: []))
+        let back = try ExportCodec.decode(Data(text.utf8)).areas[0]
+        XCTAssertEqual(back.kind, .fading)
+        XCTAssertEqual(back.everyDays, 4)
+        XCTAssertEqual(back.doneAt, [t])
+        let tree = AreaTree([back.area])
+        let six = back.area.doneAt[0].addingTimeInterval(6 * day)
+        let d = CheckInDraft.new(tree: tree, base: nil, date: "2026-12-07", now: six)
+        XCTAssertEqual(d.scores["d"], 8) // 2 days late of 4: 10 × (1 − 0.25) = 7.5, rounded
     }
 }

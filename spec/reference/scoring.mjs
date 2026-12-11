@@ -100,12 +100,11 @@ export function leaves(t, c, a, share = 1, depth = 0) {
   return K.flatMap(k => leaves(t, c, k, share * importance(t, c, k) / total, depth + 1));
 }
 
-// How many items are highlighted ("hot") when n items are ranked.
-export const nHot = n => Math.min(3, Math.ceil(n / 3));
-
 // Where to focus: the bottom-level areas under the scope (the whole tree when scopeId is null), each
 // ranked by its own importance × distance from 10, wherever it sits. `branchId` is the area at the
 // scope's level that holds it (its wedge on the wheel); for an area with no sub-areas, itself.
+//
+// Hot/warm are ratio-based: when priorities cluster (scores are close together), more items light up.
 export function focus(t, c, prev, scopeId = null) {
   const bottom = [];
   const walk = (list, branchId, depth) => {
@@ -132,15 +131,10 @@ export function focus(t, c, prev, scopeId = null) {
   });
   const order = new Map(bottom.map((b, i) => [b.area.id, i]));
   rows.sort((x, y) => y.priority - x.priority || y.importance - x.importance || order.get(x.areaId) - order.get(y.areaId));
-  // The first nHot rows, plus any row tied with the last of them, so a tie never splits on tree order.
-  const n = nHot(rows.length);
-  const cut = n > 0 ? rows[n - 1].priority : Infinity;
-  rows.forEach(r => { r.hot = r.priority > 0 && r.priority >= cut - 1e-9; });
-  // "Warm": the next nHot rows after the hot ones (worth working on too), ties at their cutoff included.
-  const h = rows.filter(r => r.hot).length;
-  const last = Math.min(h + n, rows.length) - 1;
-  const cut2 = h > 0 && last >= h ? rows[last].priority : Infinity;
-  rows.forEach(r => { r.warm = !r.hot && r.priority > 0 && r.priority >= cut2 - 1e-9; });
+  // Ratio-based: hot = within 80% of top priority, warm = within 60%.
+  const top = rows.length > 0 ? rows[0].priority : 0;
+  rows.forEach(r => { r.hot = r.priority > 0 && r.priority >= top * 0.8 - 1e-9; });
+  rows.forEach(r => { r.warm = !r.hot && r.priority > 0 && r.priority >= top * 0.6 - 1e-9; });
   // Inside an opened area the colours are still the whole wheel's: an area that is fine compared with
   // everything else stays blue, however it ranks among its siblings.
   if (scopeId) {

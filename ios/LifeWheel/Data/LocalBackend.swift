@@ -19,6 +19,13 @@ final class AreaRecord {
     var archivedAt: String?
     var createdAt: String = ""
     var updatedAt: String = ""
+    /// `ExportArea.alsoUnder`, comma-separated (ids never contain a comma).
+    var alsoUnderIds: String = ""
+    /// `AreaKind` raw value.
+    var kind: String = "score"
+    var everyDays: Int = 7
+    /// `ExportArea.doneAt`, comma-separated ISO timestamps.
+    var doneAtList: String = ""
 
     init(_ a: ExportArea) {
         uid = a.id
@@ -29,11 +36,18 @@ final class AreaRecord {
         archivedAt = a.archivedAt
         createdAt = a.createdAt
         updatedAt = a.updatedAt
+        alsoUnderIds = a.alsoUnder.joined(separator: ",")
+        kind = a.kind.rawValue
+        everyDays = a.everyDays
+        doneAtList = a.doneAt.joined(separator: ",")
     }
 
     var record: ExportArea {
         ExportArea(id: uid, parentId: parentId, name: name, sortOrder: sortOrder, defaultImportance: defaultImportance,
-                   archivedAt: archivedAt, createdAt: createdAt, updatedAt: updatedAt)
+                   archivedAt: archivedAt, createdAt: createdAt, updatedAt: updatedAt,
+                   alsoUnder: alsoUnderIds.split(separator: ",").map(String.init),
+                   kind: AreaKind(rawValue: kind) ?? .score, everyDays: everyDays,
+                   doneAt: doneAtList.split(separator: ",").map(String.init))
     }
 }
 
@@ -207,6 +221,55 @@ final class LocalBackend: Backend, @unchecked Sendable {
                 let now = Records.now()
                 for r in try Self.fetchAreas(ctx) where r.uid == id {
                     r.name = name
+                    r.updatedAt = now
+                }
+            }
+        }
+    }
+
+    func setKind(id: String, kind: AreaKind, everyDays: Int) async throws {
+        try await MainActor.run {
+            try self.transaction { ctx -> Void in
+                let now = Records.now()
+                for r in try Self.fetchAreas(ctx) where r.uid == id {
+                    r.kind = kind.rawValue
+                    r.everyDays = everyDays
+                    r.updatedAt = now
+                }
+            }
+        }
+    }
+
+    func setDoneAt(id: String, doneAt: [String]) async throws {
+        try await MainActor.run {
+            try self.transaction { ctx -> Void in
+                let now = Records.now()
+                for r in try Self.fetchAreas(ctx) where r.uid == id {
+                    r.doneAtList = doneAt.joined(separator: ",")
+                    r.updatedAt = now
+                }
+            }
+        }
+    }
+
+    func setParent(id: String, parentId: String?) async throws {
+        try await MainActor.run {
+            try self.transaction { ctx -> Void in
+                let now = Records.now()
+                for r in try Self.fetchAreas(ctx) where r.uid == id {
+                    r.parentId = parentId
+                    r.updatedAt = now
+                }
+            }
+        }
+    }
+
+    func setAlsoUnder(id: String, parentIds: [String]) async throws {
+        try await MainActor.run {
+            try self.transaction { ctx -> Void in
+                let now = Records.now()
+                for r in try Self.fetchAreas(ctx) where r.uid == id {
+                    r.alsoUnderIds = parentIds.joined(separator: ",")
                     r.updatedAt = now
                 }
             }

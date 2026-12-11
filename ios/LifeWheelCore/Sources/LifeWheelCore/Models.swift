@@ -9,14 +9,49 @@ public struct Area: Identifiable, Hashable, Codable, Sendable {
     public var sortOrder: Int
     public var defaultImportance: Int
     public var archived: Bool
+    /// Other areas it also shows under, besides its own parent: one sub-area can count toward
+    /// several areas ("Software engineering books" under Reading and under Software engineering).
+    /// It is rated once and its score feeds every parent it is under.
+    public var alsoUnder: [String]
+    /// Rated in check-ins, or something that fades after you do it (see `Fading`).
+    public var kind: AreaKind
+    /// For a fading area: how many days doing it lasts.
+    public var everyDays: Double
+    /// For a fading area: when you did it.
+    public var doneAt: [Date]
 
-    public init(id: String, parentId: String?, name: String, sortOrder: Int, defaultImportance: Int, archived: Bool = false) {
+    public init(id: String, parentId: String?, name: String, sortOrder: Int, defaultImportance: Int,
+                archived: Bool = false, alsoUnder: [String] = [], kind: AreaKind = .score,
+                everyDays: Double = Fading.defaultEvery, doneAt: [Date] = []) {
         self.id = id
         self.parentId = parentId
         self.name = name
         self.sortOrder = sortOrder
         self.defaultImportance = defaultImportance
         self.archived = archived
+        self.alsoUnder = alsoUnder
+        self.kind = kind
+        self.everyDays = everyDays
+        self.doneAt = doneAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, parentId, name, sortOrder, defaultImportance, archived, alsoUnder, kind, everyDays, doneAt
+    }
+
+    /// Lenient about `alsoUnder`, which older snapshots (the widget's) do not have.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        parentId = try c.decodeIfPresent(String.self, forKey: .parentId)
+        name = try c.decode(String.self, forKey: .name)
+        sortOrder = try c.decode(Int.self, forKey: .sortOrder)
+        defaultImportance = try c.decode(Int.self, forKey: .defaultImportance)
+        archived = try c.decodeIfPresent(Bool.self, forKey: .archived) ?? false
+        alsoUnder = try c.decodeIfPresent([String].self, forKey: .alsoUnder) ?? []
+        kind = (try? c.decodeIfPresent(AreaKind.self, forKey: .kind)) ?? .score
+        everyDays = try c.decodeIfPresent(Double.self, forKey: .everyDays) ?? Fading.defaultEvery
+        doneAt = try c.decodeIfPresent([Date].self, forKey: .doneAt) ?? []
     }
 }
 

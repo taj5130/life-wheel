@@ -288,7 +288,7 @@ struct CompactFocusLine: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 (Text(shownPath.isEmpty ? "" : shownPath.joined(separator: " › ") + " › ").foregroundStyle(Palette.mut)
                     .font(.caption2)
-                 + Text(name).foregroundStyle(row.hot ? Palette.acc : Palette.ink).font(.footnote.weight(.semibold)))
+                 + Text(name).foregroundStyle(Palette.ink).font(.footnote.weight(.semibold)))
                     .lineLimit(1)
                     .truncationMode(.head)
                 Spacer(minLength: 4)
@@ -301,7 +301,7 @@ struct CompactFocusLine: View {
                     ZStack(alignment: .leading) {
                         Capsule().fill(Palette.line)
                         Capsule()
-                            .fill(row.hot ? Palette.acc : row.warm ? Palette.accSoft : Palette.fine)
+                            .fill(WheelPainter.focusColor(priority: row.priority, hot: row.hot, warm: row.warm))
                             .frame(width: geo.size.width * CGFloat(row.priority / maxPriority))
                     }
                 }

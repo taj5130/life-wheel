@@ -4,6 +4,10 @@ import Observation
 import SwiftUI
 import WidgetKit
 
+enum CheckInMode: Hashable {
+    case full, quick, focused
+}
+
 enum AppTab: Hashable {
     case wheel, checkIn, history, areas
 }
@@ -42,6 +46,7 @@ final class AppModel {
     /// The check-in stepper's step: 0..<tops.count is one top-level area each, tops.count is Review.
     /// Kept here so the step survives tab changes along with the draft.
     var checkInStep = 0
+    var checkInMode: CheckInMode? = nil
     /// The draft has unsaved changes.
     var draftDirty = false
     var isSaving = false
@@ -84,6 +89,7 @@ final class AppModel {
         draft = nil
         draftDirty = false
         checkInStep = 0
+        checkInMode = nil
         pendingFocusAreaId = nil
         toast = nil
     }
@@ -166,16 +172,23 @@ final class AppModel {
         return latest
     }
 
+    /// The stretch of time the wheel shows (Right now, Last month, Last year).
+    var wheelFrame: TimeFrame = .now
+
+    /// Whether the wheel shows a time frame (not a past check-in or the unsaved draft).
+    var showsFrame: Bool { viewing == nil && !isPreviewingDraft }
+
     var wheelCheckIn: CheckIn? {
         if let v = viewing { return v }
         if isPreviewingDraft { return draftCheckIn }
-        return latest
+        return tree.framed(wheelFrame, checkIns: checkIns, today: CalendarDate.today())
     }
 
     var wheelPrevious: CheckIn? {
         if let v = viewing { return CheckInOrder.previous(of: v.id, in: checkIns) }
         if isPreviewingDraft { return draftPrevious }
-        guard let l = latest else { return nil }
+        // Changes are from one check-in to the one before; a month or year has no single "before".
+        guard wheelFrame == .now, let l = latest else { return nil }
         return CheckInOrder.previous(of: l.id, in: checkIns)
     }
 
@@ -188,6 +201,24 @@ final class AppModel {
         return CalendarDate.daysBetween(l.date, CalendarDate.today())
     }
 
+    /// Time-adaptive suggestion: quick for recent, focused for moderate gaps, full for long gaps.
+    var suggestedMode: CheckInMode {
+        guard let days = daysSinceLast else { return .full }
+        if days <= 2 { return .quick }
+        if days <= 6 {
+            if !focusTops.isEmpty && focusTops.count < tree.tops.count { return .focused }
+        }
+        return .full
+    }
+
+    /// Top-level areas that contain hot or warm focus items.
+    var focusTops: [Area] {
+        guard let c = latest else { return [] }
+        let rows = tree.focus(c, wheelPrevious)
+        let needsWork = Set(rows.filter { $0.hot || $0.warm }.map(\.branchId))
+        return tree.tops.filter { needsWork.contains($0.id) }
+    }
+
     func showOnWheel(_ checkIn: CheckIn) {
         viewingId = checkIn.id == latest?.id ? nil : checkIn.id
         tab = .wheel
@@ -197,7 +228,7 @@ final class AppModel {
 
     func ensureDraft() {
         guard draft == nil, hasLoaded else { return }
-        draft = CheckInDraft.new(tree: tree, base: latest, date: CalendarDate.today())
+        draft = CheckInDraft.new(tree: tree, base: latest, date: CalendarDate.today(), now: Date())
         draftDirty = false
     }
 
@@ -213,6 +244,7 @@ final class AppModel {
         draft = CheckInDraft.editing(tree: tree, checkIn: checkIn)
         draftDirty = false
         checkInStep = 0
+        checkInMode = .full
         tab = .checkIn
     }
 
@@ -220,6 +252,7 @@ final class AppModel {
         draft = nil
         draftDirty = false
         checkInStep = 0
+        checkInMode = nil
         ensureDraft()
     }
 
@@ -237,6 +270,7 @@ final class AppModel {
             draft = nil
             draftDirty = false
             checkInStep = 0
+            checkInMode = nil
             await reload()
             viewingId = id == latest?.id ? nil : id
             tab = .wheel
@@ -324,7 +358,8 @@ final class AppModel {
 
     /// Move an area up (-1) or down (+1) among its siblings by swapping sort orders.
     func moveArea(_ area: Area, by offset: Int) async {
-        let siblings = tree.level(tree.parentOf(area)?.id)
+        // Its own siblings only: an area linked in from elsewhere keeps the order of its own parent.
+        let siblings = tree.level(tree.parentOf(area)?.id).filter { $0.parentId == area.parentId }
         guard let i = siblings.firstIndex(where: { $0.id == area.id }) else { return }
         let j = i + offset
         guard siblings.indices.contains(j) else { return }
@@ -343,6 +378,121 @@ final class AppModel {
             showToast("Could not save that change.")
         }
         await reload()
+    }
+
+    /// Reorder siblings under `parentId` to match the given id order (from drag-and-drop).
+    func reorderAreas(parentId: String?, orderedIds: [String]) async {
+        do {
+            for (i, id) in orderedIds.enumerated() {
+                try await backend.setSortOrder(id: id, sortOrder: i)
+            }
+        } catch {
+            showToast("Could not save that change.")
+        }
+        await reload()
+    }
+
+    // MARK: Fading areas
+
+    /// Bottom-level areas that fade, in tree order.
+    var fadingAreas: [Area] {
+        tree.areas.filter { $0.kind == .fading && !tree.hasKids($0.id) }
+            .sorted { a, b in
+                // Most worn off first: what needs doing.
+                (Fading.now(a) ?? -1) < (Fading.now(b) ?? -1)
+            }
+    }
+
+    func setKind(_ area: Area, _ kind: AreaKind, everyDays: Int? = nil) async {
+        do {
+            try await backend.setKind(id: area.id, kind: kind, everyDays: everyDays ?? Int(area.everyDays))
+        } catch {
+            showToast("Could not save that change.")
+        }
+        await reload()
+    }
+
+    /// "Did it": now it is at 10 again.
+    func markDone(_ area: Area) async {
+        let before = area.doneAt.map { ExportCodec.timestamp($0) }
+        do {
+            try await backend.setDoneAt(id: area.id, doneAt: before + [Records.now()])
+            await reload()
+            showToast("\(area.name) is at 10") { [weak self] in
+                Task {
+                    try? await self?.backend.setDoneAt(id: area.id, doneAt: before)
+                    await self?.reload()
+                }
+            }
+        } catch {
+            showToast("Could not save that.")
+        }
+    }
+
+    /// Whether `area` can move under `parentId`: not into itself or anything inside it.
+    func canMove(_ area: Area, under parentId: String?) -> Bool {
+        guard let parentId else { return true }
+        return parentId != area.id && !tree.descendants(of: area.id).contains { $0.id == parentId }
+    }
+
+    /// Moves `area`, with everything under it, to `parentId` (nil: the top level) at `index` among
+    /// its new siblings. A link to the new parent is dropped, since it is now there for real.
+    func moveArea(_ area: Area, to parentId: String?, at index: Int, undoable: Bool = true) async {
+        guard canMove(area, under: parentId) else { return }
+        let from = (parentId: area.parentId, sortOrder: area.sortOrder)
+        let changesParent = area.parentId != parentId
+        var ids = tree.level(parentId).filter { $0.parentId == parentId && $0.id != area.id }.map(\.id)
+        ids.insert(area.id, at: max(0, min(index, ids.count)))
+        do {
+            if changesParent {
+                try await backend.setParent(id: area.id, parentId: parentId)
+                if let p = parentId, area.alsoUnder.contains(p) {
+                    try await backend.setAlsoUnder(id: area.id, parentIds: area.alsoUnder.filter { $0 != p })
+                }
+            }
+            for (i, id) in ids.enumerated() {
+                try await backend.setSortOrder(id: id, sortOrder: i)
+            }
+        } catch {
+            showToast("Could not save that change.")
+        }
+        await reload()
+        guard changesParent, undoable else { return }
+        let place = parentId.flatMap { tree.byId[$0]?.name }.map { "into \($0)" } ?? "to the top level"
+        showToast("Moved \(area.name) \(place)") { [weak self] in
+            Task { await self?.undoMove(area, to: from.parentId, sortOrder: from.sortOrder) }
+        }
+    }
+
+    private func undoMove(_ area: Area, to parentId: String?, sortOrder: Int) async {
+        do {
+            try await backend.setParent(id: area.id, parentId: parentId)
+            try await backend.setSortOrder(id: area.id, sortOrder: sortOrder)
+            if area.alsoUnder != (tree.byId[area.id]?.alsoUnder ?? []) {
+                try await backend.setAlsoUnder(id: area.id, parentIds: area.alsoUnder)
+            }
+        } catch {
+            showToast("Could not undo.")
+        }
+        await reload()
+    }
+
+    /// Show `area` under `parent` as well as under its own parent, or stop (`on: false`).
+    func link(_ area: Area, under parent: Area, on: Bool) async {
+        var ids = area.alsoUnder.filter { $0 != parent.id }
+        if on { ids.append(parent.id) }
+        do {
+            try await backend.setAlsoUnder(id: area.id, parentIds: ids)
+            await reload()
+            if !on {
+                showToast("\(area.name) is no longer under \(parent.name)") { [weak self] in
+                    Task { await self?.link(area, under: parent, on: true) }
+                }
+            }
+        } catch {
+            showToast("Could not save that change.")
+            await reload()
+        }
     }
 
     func removeArea(_ area: Area) async {

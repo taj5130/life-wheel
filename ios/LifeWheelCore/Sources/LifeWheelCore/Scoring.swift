@@ -14,6 +14,9 @@ public struct AreaTree: Sendable {
     public let tops: [Area]
     private let kids: [String: [Area]]
 
+    /// For each area shown somewhere besides its own parent, the other parents it is under.
+    private let linkParents: [String: [String]]
+
     public init(_ all: [Area]) {
         let active = all.filter { !$0.archived }.sorted(by: AreaTree.treeOrder)
         var byId: [String: Area] = [:]
@@ -27,10 +30,41 @@ public struct AreaTree: Sendable {
                 tops.append(a)
             }
         }
+        // Links come after an area's own sub-areas. One that would put an area inside itself, or
+        // under its own parent a second time, is ignored.
+        func reaches(_ from: String, _ to: String) -> Bool {
+            var stack = [from], seen: Set<String> = []
+            while let id = stack.popLast() {
+                if id == to { return true }
+                guard seen.insert(id).inserted else { continue }
+                stack += (kids[id] ?? []).map(\.id)
+            }
+            return false
+        }
+        var linkParents: [String: [String]] = [:]
+        for a in active {
+            for p in a.alsoUnder where byId[p] != nil && p != a.parentId && !(kids[p] ?? []).contains(where: { $0.id == a.id }) {
+                guard !reaches(a.id, p) else { continue }
+                kids[p, default: []].append(a)
+                linkParents[a.id, default: []].append(p)
+            }
+        }
         self.areas = active
         self.byId = byId
         self.tops = tops
         self.kids = kids
+        self.linkParents = linkParents
+    }
+
+    /// The other areas `id` is linked under (only the links that hold).
+    public func linkedParents(of id: String) -> [Area] {
+        (linkParents[id] ?? []).compactMap { byId[$0] }
+    }
+
+    /// Whether `id` shows under `parentId` as a link rather than as one of its own sub-areas.
+    public func isLink(_ id: String, under parentId: String?) -> Bool {
+        guard let parentId else { return false }
+        return linkParents[id]?.contains(parentId) ?? false
     }
 
     static func treeOrder(_ a: Area, _ b: Area) -> Bool {
@@ -70,8 +104,9 @@ public struct AreaTree: Sendable {
         return out
     }
 
-    /// Names from below `ancestor` down to `node` (exclusive of the ancestor).
+    /// Names from below `ancestor` down to `node` (exclusive of the ancestor), through links too.
     public func pathNames(from ancestorId: String, to nodeId: String) -> [String] {
+        if let route = route(from: ancestorId, to: nodeId) { return route.map(\.name) }
         var out: [String] = []
         var node = byId[nodeId]
         var i = 0
@@ -83,12 +118,36 @@ public struct AreaTree: Sendable {
         return out
     }
 
+    /// The areas from below `ancestor` down to `node`, preferring own parents over links.
+    func route(from ancestorId: String, to nodeId: String) -> [Area]? {
+        // Own parents first: the usual case, and the shortest answer when both exist.
+        var own: [Area] = []
+        var node = byId[nodeId]
+        var i = 0
+        while let n = node, i < maxDepth {
+            if n.id == ancestorId { return own }
+            own.insert(n, at: 0)
+            node = parentOf(n)
+            i += 1
+        }
+        func walk(_ id: String, _ depth: Int) -> [Area]? {
+            guard depth < maxDepth else { return nil }
+            for k in kidsOf(id) {
+                if k.id == nodeId { return [k] }
+                if let rest = walk(k.id, depth + 1) { return [k] + rest }
+            }
+            return nil
+        }
+        return walk(ancestorId, 0)
+    }
+
     /// All descendants of `id`, depth first.
     public func descendants(of id: String) -> [Area] {
         var out: [Area] = []
+        var seen: Set<String> = []
         func walk(_ pid: String, _ depth: Int) {
             guard depth < maxDepth else { return }
-            for k in kidsOf(pid) {
+            for k in kidsOf(pid) where seen.insert(k.id).inserted {
                 out.append(k)
                 walk(k.id, depth + 1)
             }
@@ -101,23 +160,31 @@ public struct AreaTree: Sendable {
     /// `under` limits it to the descendants of one area (depth then counts from 1 below it).
     public func flattened(under rootId: String? = nil) -> [TreeRow] {
         var out: [TreeRow] = []
-        func walk(_ list: [Area], _ depth: Int) {
+        func walk(_ list: [Area], _ parent: String?, _ path: String, _ depth: Int) {
             guard depth < maxDepth else { return }
             for a in list {
-                out.append(TreeRow(area: a, depth: depth))
-                walk(kidsOf(a.id), depth + 1)
+                let p = path + "/" + a.id
+                out.append(TreeRow(area: a, depth: depth, parentId: parent, isLink: isLink(a.id, under: parent), path: p))
+                walk(kidsOf(a.id), a.id, p, depth + 1)
             }
         }
-        if let rootId { walk(kidsOf(rootId), 1) } else { walk(tops, 0) }
+        if let rootId { walk(kidsOf(rootId), rootId, rootId, 1) } else { walk(tops, nil, "", 0) }
         return out
     }
 }
 
-/// One row of a flattened tree.
+/// One row of a flattened tree. A linked area appears once under each area it is in, so a row
+/// is told apart by where it sits, not by its area alone.
 public struct TreeRow: Identifiable, Hashable, Sendable {
     public let area: Area
     public let depth: Int
-    public var id: String { area.id }
+    /// The area it is shown under here (nil at the top level).
+    public var parentId: String? = nil
+    /// Shown here as a link: its own parent is elsewhere.
+    public var isLink: Bool = false
+    /// The ids from the top down to this row, which is what makes it unique.
+    public var path: String = ""
+    public var id: String { path.isEmpty ? area.id : path }
 }
 
 // MARK: - Rules 3 to 8
@@ -255,12 +322,11 @@ public extension AreaTree {
     }
 }
 
-/// How many rows are highlighted ("hot") when n rows are ranked.
-public func nHot(_ n: Int) -> Int { min(3, (n + 2) / 3) }
-
 public extension AreaTree {
     /// Where to focus: the bottom-level areas under the scope (the whole tree when nil), each ranked
     /// by its own importance × distance from 10, wherever it sits.
+    ///
+    /// Hot/warm are ratio-based: when priorities cluster (scores are close together), more items light up.
     func focus(_ c: CheckIn?, _ prev: CheckIn?, scope scopeId: String? = nil) -> [FocusRow] {
         var bottom: [(area: Area, branchId: String)] = []
         func walk(_ list: [Area], _ branchId: String?, _ depth: Int) {
@@ -270,6 +336,18 @@ public extension AreaTree {
             }
         }
         walk(level(scopeId), nil, 0)
+        // A linked area is reached once per parent; it is listed once, in its own branch when that is here.
+        var firstAt: [String: Int] = [:]
+        var unique: [(area: Area, branchId: String)] = []
+        for b in bottom {
+            if let i = firstAt[b.area.id] {
+                if path(to: b.area.id).contains(where: { $0.id == b.branchId }) { unique[i] = b }
+            } else {
+                firstAt[b.area.id] = unique.count
+                unique.append(b)
+            }
+        }
+        bottom = unique
         var order: [String: Int] = [:]
         for (i, b) in bottom.enumerated() { order[b.area.id] = i }
         var rows: [FocusRow] = bottom.map { b in
@@ -295,19 +373,13 @@ public extension AreaTree {
             if x.importance != y.importance { return x.importance > y.importance }
             return (order[x.areaId] ?? 0) < (order[y.areaId] ?? 0)
         }
-        // The first nHot rows, plus any row tied with the last of them, so a tie never splits on
-        // tree order.
-        let n = nHot(rows.count)
-        let cut = n > 0 ? rows[n - 1].priority : .infinity
+        // Ratio-based: hot = within 80% of top priority, warm = within 60%.
+        let top = rows.first?.priority ?? 0
         for i in rows.indices {
-            rows[i].hot = rows[i].priority > 0 && rows[i].priority >= cut - 1e-9
+            rows[i].hot = rows[i].priority > 0 && rows[i].priority >= top * 0.8 - 1e-9
         }
-        // "Warm": the next nHot rows after the hot ones, ties at their cutoff included.
-        let h = rows.filter(\.hot).count
-        let last = min(h + n, rows.count) - 1
-        let cut2 = h > 0 && last >= h ? rows[last].priority : .infinity
         for i in rows.indices {
-            rows[i].warm = !rows[i].hot && rows[i].priority > 0 && rows[i].priority >= cut2 - 1e-9
+            rows[i].warm = !rows[i].hot && rows[i].priority > 0 && rows[i].priority >= top * 0.6 - 1e-9
         }
         // Inside an opened area the colours are still the whole wheel's: an area that is fine
         // compared with everything else stays blue, however it ranks among its siblings.

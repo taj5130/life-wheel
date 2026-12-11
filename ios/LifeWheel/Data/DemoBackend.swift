@@ -85,6 +85,47 @@ final class DemoBackend: Backend, @unchecked Sendable {
         }
     }
 
+    func setKind(id: String, kind: AreaKind, everyDays: Int) async throws {
+        let now = Records.now()
+        locked {
+            if let i = self.areas.firstIndex(where: { $0.id == id }) {
+                self.areas[i].kind = kind
+                self.areas[i].everyDays = everyDays
+                self.areas[i].updatedAt = now
+            }
+        }
+    }
+
+    func setDoneAt(id: String, doneAt: [String]) async throws {
+        let now = Records.now()
+        locked {
+            if let i = self.areas.firstIndex(where: { $0.id == id }) {
+                self.areas[i].doneAt = doneAt
+                self.areas[i].updatedAt = now
+            }
+        }
+    }
+
+    func setParent(id: String, parentId: String?) async throws {
+        let now = Records.now()
+        locked {
+            if let i = self.areas.firstIndex(where: { $0.id == id }) {
+                self.areas[i].parentId = parentId
+                self.areas[i].updatedAt = now
+            }
+        }
+    }
+
+    func setAlsoUnder(id: String, parentIds: [String]) async throws {
+        let now = Records.now()
+        locked {
+            if let i = self.areas.firstIndex(where: { $0.id == id }) {
+                self.areas[i].alsoUnder = parentIds
+                self.areas[i].updatedAt = now
+            }
+        }
+    }
+
     func setSortOrder(id: String, sortOrder: Int) async throws {
         let now = Records.now()
         locked {

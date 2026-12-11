@@ -56,11 +56,79 @@ enum WheelPainter {
 
     /// One filled sector per leaf slice, radius by the leaf's score; red for an area to focus on.
     static func drawWedges(_ context: GraphicsContext, _ l: WheelLayout) {
+        let paint = SlicePaint(context.environment)
+        let centre = CGPoint(x: l.cx, y: l.cy)
         for w in l.wedges {
             for s in w.slices {
                 guard let v = s.score, v > 0, s.end > s.start else { continue }
-                context.fill(sector(l, ri: l.r0, ro: l.radius(v), a0: s.start, a1: s.end), with: .color(s.hot ? Palette.acc : s.warm ? Palette.accSoft : Palette.fine))
+                context.fill(sector(l, ri: l.r0, ro: l.radius(v), a0: s.start, a1: s.end),
+                             with: paint.shading(s, centre: centre, r0: l.r0, R: l.R))
             }
+        }
+    }
+
+    /// The colour of a point on the By score scale.
+    static func color(of stop: ScaleStop) -> Color {
+        if let role = stop.role { return Palette.color(role) }
+        return Palette.color(hex: stop.hex ?? 0)
+    }
+
+    /// Your By score colour scale (Data › Colours) as a 0–10 gradient.
+    static func scoreGradient(_ stops: [ScaleStop] = PaletteStore.shared.scale) -> Gradient {
+        Gradient(stops: stops.map { .init(color: color(of: $0), location: min(1, max(0, $0.score / 10))) })
+    }
+
+    /// The colour for a score on your colour scale, blended between the points either side of it.
+    /// Below the first point or above the last it is that point's colour. Follows light and dark mode.
+    static func scoreColor(_ v: Double?, stops: [ScaleStop] = PaletteStore.shared.scale) -> Color {
+        let v = min(10, max(0, v ?? 0))
+        let colors = stops.map { color(of: $0) }
+        return Color(uiColor: UIColor { traits in
+            func rgb(_ i: Int) -> (CGFloat, CGFloat, CGFloat) {
+                var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+                UIColor(colors[i]).resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
+                return (r, g, b)
+            }
+            guard let first = stops.first, let last = stops.last else { return .gray }
+            if v <= first.score { let c = rgb(0); return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1) }
+            if v >= last.score { let c = rgb(stops.count - 1); return UIColor(red: c.0, green: c.1, blue: c.2, alpha: 1) }
+            let i = stops.lastIndex { $0.score <= v } ?? 0
+            let span = stops[i + 1].score - stops[i].score
+            let k = span > 0 ? CGFloat((v - stops[i].score) / span) : 0
+            let x = rgb(i), y = rgb(i + 1)
+            return UIColor(red: x.0 + (y.0 - x.0) * k, green: x.1 + (y.1 - x.1) * k,
+                           blue: x.2 + (y.2 - x.2) * k, alpha: 1)
+        })
+    }
+
+    /// The colour of a slice or focus-list bar in the chosen `WheelFill`: one of the three colours by
+    /// focus ranking (solid), or the gradient's colour at its score (by score).
+    static func fillColor(score: Double?, hot: Bool, warm: Bool) -> Color {
+        switch PaletteStore.shared.fill {
+        case .solid: hot ? Palette.acc : warm ? Palette.accSoft : Palette.fine
+        case .gradient: scoreColor(score)
+        }
+    }
+
+    /// The highest focus priority there can be: importance 5 × a score 10 below the top.
+    static let mostPriority = 50.0
+
+    /// The colour of a "Where to focus" bar, which shows priority. Solid: by focus ranking. By score:
+    /// your scale turned around and stretched to 0–50, so a point at score s sits at priority
+    /// (10 − s) × 5 — Focus now at 50, Worth working on too at 40, Fine at 0 by default.
+    static func focusColor(priority: Double, hot: Bool, warm: Bool) -> Color {
+        switch PaletteStore.shared.fill {
+        case .solid: hot ? Palette.acc : warm ? Palette.accSoft : Palette.fine
+        case .gradient: scoreColor(10 - min(mostPriority, max(0, priority)) / (mostPriority / 10))
+        }
+    }
+
+    /// The fill for a slice: one flat colour (see `fillColor`).
+    struct SlicePaint {
+        init(_ env: EnvironmentValues) {}
+
+        func shading(_ s: WheelLayout.Slice, centre: CGPoint, r0: Double, R: Double) -> GraphicsContext.Shading {
+            .color(WheelPainter.fillColor(score: s.score, hot: s.hot, warm: s.warm))
         }
     }
 
@@ -80,14 +148,14 @@ enum WheelPainter {
             case .middle: x = 0.5
             case .end: x = 1
             }
-            // The name wraps onto up to two lines (WheelLayout.labelLines); each line is drawn
+            // The name wraps onto up to four lines (WheelLayout.labelLines); each line is drawn
             // centred on its own y.
             for line in label.lines {
                 var run = AttributedString(line.text)
                 run.foregroundColor = Palette.ink
                 if let v = line.value {
                     var value = AttributedString(line.text.isEmpty ? v : " " + v)
-                    value.foregroundColor = label.hot ? Palette.acc : Palette.ink
+                    value.foregroundColor = Palette.ink
                     value.inlinePresentationIntent = .stronglyEmphasized
                     run += value
                 }

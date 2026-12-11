@@ -24,11 +24,15 @@ public struct CheckInDraft: Hashable, Sendable {
 
     /// A new draft starting from `base` (normally the latest check-in): its scores (inherited for
     /// bottom-level areas without their own) and importance, or 5 and the default importance.
-    public static func new(tree: AreaTree, base: CheckIn?, date: String) -> CheckInDraft {
+    /// With `now`, an area that fades starts at where it stands at that moment.
+    public static func new(tree: AreaTree, base: CheckIn?, date: String, now: Date? = nil) -> CheckInDraft {
         var d = CheckInDraft(date: date)
         for a in tree.areas where !tree.hasKids(a.id) {
             d.importance[a.id] = tree.ownImportance(base, a)
             d.scores[a.id] = (tree.inherited(base, a)).map { min(10, max(0, $0.rounded())) } ?? 5
+            if let now, a.kind == .fading, let v = Fading.now(a, at: now) {
+                d.scores[a.id] = min(10, max(0, v.rounded()))
+            }
         }
         return d
     }

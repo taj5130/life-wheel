@@ -33,6 +33,14 @@ protocol Backend: AnyObject, Sendable {
     func addArea(name: String, parentId: String?, sortOrder: Int, defaultImportance: Int) async throws -> Area
     func renameArea(id: String, name: String) async throws
     func setSortOrder(id: String, sortOrder: Int) async throws
+    /// Whether the area is rated or fades, and how many days it lasts.
+    func setKind(id: String, kind: AreaKind, everyDays: Int) async throws
+    /// The times "Did it" was tapped for a fading area (ISO 8601).
+    func setDoneAt(id: String, doneAt: [String]) async throws
+    /// Moves an area (with everything under it) to another parent, or to the top level (nil).
+    func setParent(id: String, parentId: String?) async throws
+    /// The other areas an area also shows under (`Area.alsoUnder`).
+    func setAlsoUnder(id: String, parentIds: [String]) async throws
     /// Archives the area and its whole subtree; returns the ids it archived (those not archived already).
     func archiveArea(id: String) async throws -> [String]
     /// Undo of `archiveArea`: clears `archivedAt` on exactly these areas.

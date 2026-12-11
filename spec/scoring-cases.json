@@ -561,8 +561,8 @@
           "priority": 18,
           "scoreChange": null,
           "importanceChange": 0,
-          "hot": false,
-          "warm": true
+          "hot": true,
+          "warm": false
          },
          {
           "areaId": "sat",
@@ -606,7 +606,7 @@
           "scoreChange": null,
           "importanceChange": 0,
           "hot": false,
-          "warm": false
+          "warm": true
          },
          {
           "areaId": "fam",
@@ -940,8 +940,8 @@
           "priority": 16,
           "scoreChange": 1,
           "importanceChange": 0,
-          "hot": false,
-          "warm": true
+          "hot": true,
+          "warm": false
          },
          {
           "areaId": "sat",
@@ -951,8 +951,8 @@
           "priority": 16,
           "scoreChange": 0,
           "importanceChange": 0,
-          "hot": false,
-          "warm": true
+          "hot": true,
+          "warm": false
          },
          {
           "areaId": "load",
@@ -985,7 +985,7 @@
           "scoreChange": 0,
           "importanceChange": 0,
           "hot": false,
-          "warm": false
+          "warm": true
          },
          {
           "areaId": "food",
@@ -996,7 +996,7 @@
           "scoreChange": 0,
           "importanceChange": 0,
           "hot": false,
-          "warm": false
+          "warm": true
          },
          {
           "areaId": "grow",
@@ -1007,7 +1007,7 @@
           "scoreChange": 1,
           "importanceChange": 0,
           "hot": false,
-          "warm": false
+          "warm": true
          },
          {
           "areaId": "learn",
@@ -1018,7 +1018,7 @@
           "scoreChange": 1,
           "importanceChange": 0,
           "hot": false,
-          "warm": false
+          "warm": true
          },
          {
           "areaId": "fun",
@@ -1029,7 +1029,7 @@
           "scoreChange": 1,
           "importanceChange": 0,
           "hot": false,
-          "warm": false
+          "warm": true
          },
          {
           "areaId": "home",
@@ -1087,8 +1087,8 @@
           "priority": 16,
           "scoreChange": 1,
           "importanceChange": 0,
-          "hot": false,
-          "warm": true
+          "hot": true,
+          "warm": false
          },
          {
           "areaId": "food",
@@ -1099,7 +1099,7 @@
           "scoreChange": 0,
           "importanceChange": 0,
           "hot": false,
-          "warm": false
+          "warm": true
          }
         ],
         "insights": []
@@ -1143,8 +1143,8 @@
           "priority": 16,
           "scoreChange": 0,
           "importanceChange": 0,
-          "hot": false,
-          "warm": true
+          "hot": true,
+          "warm": false
          },
          {
           "areaId": "load",
@@ -1166,7 +1166,7 @@
           "scoreChange": 1,
           "importanceChange": 0,
           "hot": false,
-          "warm": false
+          "warm": true
          }
         ],
         "insights": []
@@ -1306,8 +1306,8 @@
           "priority": 18,
           "scoreChange": 0,
           "importanceChange": 0,
-          "hot": true,
-          "warm": false
+          "hot": false,
+          "warm": true
          },
          {
           "areaId": "quality",
@@ -1317,7 +1317,7 @@
           "priority": 16,
           "scoreChange": 1,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          },
          {
@@ -1328,7 +1328,7 @@
           "priority": 16,
           "scoreChange": -1,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          },
          {
@@ -1340,7 +1340,7 @@
           "scoreChange": 0,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "fun",
@@ -1351,7 +1351,7 @@
           "scoreChange": -1,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "move",
@@ -1362,7 +1362,7 @@
           "scoreChange": 1,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "sat",
@@ -1373,7 +1373,7 @@
           "scoreChange": 1,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "food",
@@ -1384,7 +1384,7 @@
           "scoreChange": 0,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "load",
@@ -1395,7 +1395,7 @@
           "scoreChange": 1,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "learn",
@@ -1453,8 +1453,8 @@
           "priority": 18,
           "scoreChange": 0,
           "importanceChange": 0,
-          "hot": true,
-          "warm": false
+          "hot": false,
+          "warm": true
          },
          {
           "areaId": "quality",
@@ -1464,7 +1464,7 @@
           "priority": 16,
           "scoreChange": 1,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          },
          {
@@ -1476,7 +1476,7 @@
           "scoreChange": 1,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "food",
@@ -1487,7 +1487,7 @@
           "scoreChange": 0,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          }
         ],
         "insights": []
@@ -1503,8 +1503,8 @@
           "priority": 18,
           "scoreChange": 0,
           "importanceChange": 0,
-          "hot": true,
-          "warm": false
+          "hot": false,
+          "warm": true
          },
          {
           "areaId": "quality",
@@ -1514,7 +1514,7 @@
           "priority": 16,
           "scoreChange": 1,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          }
         ],
@@ -1532,7 +1532,7 @@
           "scoreChange": 1,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "load",
@@ -1543,7 +1543,7 @@
           "scoreChange": 1,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "grow",
@@ -1847,7 +1847,7 @@
           "priority": 10,
           "scoreChange": null,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          },
          {
@@ -1858,7 +1858,7 @@
           "priority": 8,
           "scoreChange": null,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          },
          {
@@ -1869,7 +1869,7 @@
           "priority": 8,
           "scoreChange": null,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          },
          {
@@ -1881,7 +1881,7 @@
           "scoreChange": null,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "c",
@@ -1892,7 +1892,7 @@
           "scoreChange": null,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "z",
@@ -1926,7 +1926,7 @@
           "priority": 8,
           "scoreChange": null,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          },
          {
@@ -1937,7 +1937,7 @@
           "priority": 8,
           "scoreChange": null,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          }
         ],
@@ -1966,7 +1966,7 @@
           "scoreChange": null,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          }
         ],
         "insights": []
@@ -2058,7 +2058,7 @@
           "priority": 2,
           "scoreChange": 3,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          },
          {
@@ -2069,7 +2069,7 @@
           "priority": 2,
           "scoreChange": 0,
           "importanceChange": 1,
-          "hot": true,
+          "hot": false,
           "warm": false
          },
          {
@@ -2157,7 +2157,7 @@
           "priority": 2,
           "scoreChange": 3,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          },
          {
@@ -2610,7 +2610,7 @@
           "priority": 10,
           "scoreChange": null,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          },
          {
@@ -2622,7 +2622,7 @@
           "scoreChange": null,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "x",
@@ -2633,7 +2633,7 @@
           "scoreChange": null,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "l3b",
@@ -2671,7 +2671,7 @@
           "priority": 10,
           "scoreChange": null,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          },
          {
@@ -2745,7 +2745,7 @@
           "priority": 10,
           "scoreChange": null,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          },
          {
@@ -2757,7 +2757,7 @@
           "scoreChange": null,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "l3b",
@@ -2996,7 +2996,7 @@
           "priority": 15,
           "scoreChange": null,
           "importanceChange": 0,
-          "hot": true,
+          "hot": false,
           "warm": false
          },
          {
@@ -3008,7 +3008,7 @@
           "scoreChange": null,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "q1",
@@ -3058,7 +3058,7 @@
           "scoreChange": null,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          }
         ],
         "insights": [
@@ -3169,8 +3169,8 @@
           "priority": 20,
           "scoreChange": 0,
           "importanceChange": 1,
-          "hot": true,
-          "warm": false
+          "hot": false,
+          "warm": true
          },
          {
           "areaId": "q1",
@@ -3181,7 +3181,7 @@
           "scoreChange": 0,
           "importanceChange": 2,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "p2",
@@ -3192,7 +3192,7 @@
           "scoreChange": 0,
           "importanceChange": 2,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "q2",
@@ -3240,7 +3240,7 @@
           "scoreChange": 0,
           "importanceChange": 2,
           "hot": false,
-          "warm": true
+          "warm": false
          }
         ],
         "insights": [
@@ -3266,7 +3266,7 @@
           "scoreChange": 0,
           "importanceChange": 2,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "q2",
@@ -3548,8 +3548,8 @@
           "priority": 20,
           "scoreChange": null,
           "importanceChange": 0,
-          "hot": true,
-          "warm": false
+          "hot": false,
+          "warm": true
          },
          {
           "areaId": "c",
@@ -3559,8 +3559,8 @@
           "priority": 20,
           "scoreChange": null,
           "importanceChange": 0,
-          "hot": true,
-          "warm": false
+          "hot": false,
+          "warm": true
          },
          {
           "areaId": "e",
@@ -3571,7 +3571,7 @@
           "scoreChange": null,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "f",
@@ -3582,7 +3582,7 @@
           "scoreChange": null,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "h",
@@ -3593,7 +3593,7 @@
           "scoreChange": null,
           "importanceChange": 0,
           "hot": false,
-          "warm": true
+          "warm": false
          },
          {
           "areaId": "i",

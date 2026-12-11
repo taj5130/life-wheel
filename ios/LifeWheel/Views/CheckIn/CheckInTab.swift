@@ -19,6 +19,8 @@ struct CheckInTab: View {
                     } actions: {
                         Button("Go to Areas") { model.tab = .areas }
                     }
+                } else if model.checkInMode == nil {
+                    ModePicker()
                 } else if let draft = model.draft {
                     CheckInStepper(draft: draft)
                 } else {
@@ -33,6 +35,127 @@ struct CheckInTab: View {
             .onChange(of: model.hasLoaded) { _, _ in model.ensureDraft() }
             .onChange(of: model.draft == nil) { _, isNil in if isNil { model.ensureDraft() } }
         }
+    }
+}
+
+// MARK: - Mode picker
+
+private struct ModePicker: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let suggested = model.suggestedMode
+        let days = model.daysSinceLast
+        let focusCount = model.focusTops.count
+        let topCount = model.tree.tops.count
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let days {
+                    Text(days == 0 ? "Last check-in today"
+                         : days == 1 ? "Last check-in yesterday"
+                         : "Last check-in \(days) days ago")
+                        .font(Typo.small)
+                        .foregroundStyle(Palette.mut)
+                }
+
+                modeCard(
+                    mode: .full,
+                    icon: "list.bullet.clipboard",
+                    title: "Full check-in",
+                    description: "Every area, one step at a time. \(topCount) steps.",
+                    suggested: suggested == .full
+                )
+
+                modeCard(
+                    mode: .quick,
+                    icon: "bolt",
+                    title: "Quick scores",
+                    description: "Update scores on one screen, skip importance and notes.",
+                    suggested: suggested == .quick
+                )
+
+                if focusCount > 0 && focusCount < topCount {
+                    modeCard(
+                        mode: .focused,
+                        icon: "scope",
+                        title: "Focus areas only",
+                        description: "\(focusCount) area\(focusCount == 1 ? "" : "s") that need attention right now.",
+                        suggested: suggested == .focused
+                    )
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 16)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("New check-in")
+                    .font(Typo.small)
+                    .foregroundStyle(Palette.mut)
+                Text("How do you want to check in?")
+                    .font(Typo.title)
+                    .foregroundStyle(Palette.ink)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
+            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.bg)
+        }
+    }
+
+    private func modeCard(mode: CheckInMode, icon: String, title: String, description: String, suggested: Bool) -> some View {
+        Button {
+            model.checkInMode = mode
+            model.ensureDraft()
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .font(.title2)
+                    .foregroundStyle(suggested ? Palette.pet : Palette.mut)
+                    .frame(width: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .font(Typo.body.weight(.semibold))
+                            .foregroundStyle(Palette.ink)
+                        if suggested {
+                            Text("Suggested")
+                                .font(Typo.small.weight(.medium))
+                                .foregroundStyle(Palette.pet)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(Palette.pet.opacity(0.12), in: Capsule())
+                        }
+                    }
+                    Text(description)
+                        .font(Typo.small)
+                        .foregroundStyle(Palette.mut)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(Typo.small)
+                    .foregroundStyle(Palette.mut)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.pane, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
+                    .strokeBorder(suggested ? Palette.pet.opacity(0.4) : Palette.line, lineWidth: suggested ? 1.5 : 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityHint(suggested ? "Suggested. " + description : description)
     }
 }
 
@@ -51,21 +174,52 @@ private struct CheckInStepper: View {
     @FocusState private var noteFocused: Bool
     @AccessibilityFocusState private var titleFocused: Bool
 
-    /// Index of the Review step.
-    private var reviewIndex: Int { model.tree.tops.count }
+    private var mode: CheckInMode { model.checkInMode ?? .full }
+
+    /// The top-level areas shown as steps, filtered by mode.
+    private var tops: [Area] {
+        switch mode {
+        case .full, .quick: return model.tree.tops
+        case .focused: return model.focusTops
+        }
+    }
+
+    /// Index of the Review step (quick mode has 0 area steps, so review is at 0).
+    private var reviewIndex: Int { mode == .quick ? 0 : tops.count }
     private var step: Int { min(max(0, model.checkInStep), reviewIndex) }
 
     var body: some View {
         let tree = model.tree
         let live = draft.asCheckIn(tree: tree)
-        let top: Area? = step < reviewIndex ? tree.tops[step] : nil
 
+        Group {
+            if mode == .quick {
+                quickBody(tree: tree, live: live)
+            } else {
+                let top: Area? = step < reviewIndex ? tops[step] : nil
+                steppedBody(top: top, tree: tree, live: live)
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    // MARK: Stepped body (full / focused)
+
+    private func steppedBody(top: Area?, tree: AreaTree, live: CheckIn) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if let top {
                     areaStep(top, tree: tree, live: live)
                 } else {
-                    ReviewStep(draft: draft, live: live, onJump: go)
+                    ReviewStep(draft: draft, live: live, onJump: { treeIndex in
+                        // Map tree.tops index to our filtered tops index.
+                        if mode == .focused, model.tree.tops.indices.contains(treeIndex) {
+                            let areaId = model.tree.tops[treeIndex].id
+                            if let i = tops.firstIndex(where: { $0.id == areaId }) { go(i) }
+                        } else {
+                            go(treeIndex)
+                        }
+                    })
                 }
             }
             .padding(.horizontal, 16)
@@ -79,7 +233,146 @@ private struct CheckInStepper: View {
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: 0) { header(top: top, tree: tree, live: live) }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
-        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    // MARK: Quick body
+
+    private func quickBody(tree: AreaTree, live: CheckIn) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if model.checkInStep == 0 {
+                    quickScores(tree: tree, live: live)
+                } else {
+                    ReviewStep(draft: draft, live: live, onJump: { _ in model.checkInStep = 0 })
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 16)
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
+        }
+        .id(model.checkInStep)
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) { quickHeader(tree: tree, live: live) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { quickBottomBar }
+    }
+
+    @ViewBuilder
+    private func quickScores(tree: AreaTree, live: CheckIn) -> some View {
+        ForEach(Array(tree.tops.enumerated()), id: \.element.id) { index, top in
+            if index > 0 {
+                Rectangle().fill(Palette.line).frame(height: 1).padding(.vertical, 4)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(top.name)
+                        .font(Typo.body.weight(.semibold))
+                        .foregroundStyle(Palette.ink)
+                    Spacer(minLength: 4)
+                    Text(Format.score(tree.score(live, top)))
+                        .font(Typo.section.monospacedDigit())
+                        .foregroundStyle(Palette.ink)
+                }
+                if tree.hasKids(top.id) {
+                    quickLeaves(under: top, tree: tree, live: live)
+                } else {
+                    ScoreSlider(area: top, value: draft.score(of: top), binding: scoreBinding(top))
+                }
+            }
+            .opacity(tree.importance(live, top) == 0 ? 0.55 : 1)
+        }
+    }
+
+    @ViewBuilder
+    private func quickLeaves(under top: Area, tree: AreaTree, live: CheckIn) -> some View {
+        let leaves = tree.flattened(under: top.id).filter { !tree.hasKids($0.area.id) }
+        ForEach(leaves) { row in
+            HStack(spacing: 0) {
+                if row.depth > 1 {
+                    Rectangle()
+                        .fill(Palette.pet.opacity(0.3))
+                        .frame(width: 2)
+                        .padding(.leading, CGFloat(row.depth - 2) * 12)
+                        .padding(.trailing, 12)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .center, spacing: 8) {
+                        LinkedName(name: row.area.name, isLink: row.isLink)
+                            .font(Typo.body)
+                            .foregroundStyle(Palette.ink)
+                        Spacer(minLength: 4)
+                        Text(Format.score(draft.score(of: row.area)))
+                            .font(Typo.body.monospacedDigit())
+                            .foregroundStyle(Palette.ink)
+                            .frame(minWidth: 28, alignment: .trailing)
+                    }
+                    ScoreSlider(area: row.area, value: draft.score(of: row.area), binding: scoreBinding(row.area))
+                }
+                .opacity(Double(draft.importance(of: row.area)) == 0 ? 0.55 : 1)
+            }
+        }
+    }
+
+    private func quickHeader(tree: AreaTree, live: CheckIn) -> some View {
+        let isReview = model.checkInStep > 0
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 8) {
+                (Text(draft.editingId == nil ? "New check-in" : "Edit check-in")
+                    + Text(" · Quick").foregroundColor(Palette.pet)
+                    + (model.draftDirty ? Text(" · Unsaved").foregroundColor(Palette.acc) : Text("")))
+                    .font(Typo.small)
+                    .foregroundStyle(Palette.mut)
+                Spacer(minLength: 8)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(isReview ? "Review" : "Scores")
+                    .font(Typo.title)
+                    .foregroundStyle(Palette.ink)
+                Spacer(minLength: 8)
+                if !isReview, let o = tree.overall(live) {
+                    Text(Format.overall(o))
+                        .font(Typo.title.monospacedDigit())
+                        .foregroundStyle(Palette.ink)
+                }
+            }
+            ProgressView(value: isReview ? 1.0 : 0.5)
+                .tint(Palette.pet)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .background(Palette.bg)
+    }
+
+    private var quickBottomBar: some View {
+        HStack(spacing: 12) {
+            if model.checkInStep > 0 {
+                Button("Back") { model.checkInStep = 0 }
+                    .buttonStyle(SecondaryButtonStyle())
+                Button {
+                    Task { await model.saveDraft() }
+                } label: {
+                    if model.isSaving { ProgressView() } else { Text("Save check-in") }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(model.isSaving)
+            } else {
+                Button("Review") { model.checkInStep = 1 }
+                    .buttonStyle(PrimaryButtonStyle())
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .background(Palette.bg)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Palette.line).frame(height: 1)
+        }
     }
 
     // MARK: Header
@@ -88,6 +381,7 @@ private struct CheckInStepper: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 8) {
                 (Text(draft.editingId == nil ? "New check-in" : "Edit check-in")
+                    + (mode == .focused ? Text(" · Focus").foregroundColor(Palette.acc) : Text(""))
                     + (model.draftDirty ? Text(" · Unsaved").foregroundColor(Palette.acc) : Text("")))
                     .font(Typo.small)
                     .foregroundStyle(Palette.mut)
@@ -126,7 +420,7 @@ private struct CheckInStepper: View {
     /// "2 of 8 ⌄": every top-level area with its current score, plus "Review and save".
     private func jumpMenu(tree: AreaTree, live: CheckIn) -> some View {
         Menu {
-            ForEach(Array(tree.tops.enumerated()), id: \.element.id) { index, area in
+            ForEach(Array(tops.enumerated()), id: \.element.id) { index, area in
                 Button {
                     go(index)
                 } label: {
@@ -235,6 +529,7 @@ private struct CheckInStepper: View {
                 Rectangle().fill(Palette.line).frame(height: 1)
                 StepRow(
                     area: row.area,
+                    isLink: row.isLink,
                     depth: row.depth,
                     hasKids: tree.hasKids(row.area.id),
                     score: tree.hasKids(row.area.id) ? tree.score(live, row.area) : Optional(draft.score(of: row.area)),
@@ -353,6 +648,8 @@ private struct CheckInStepper: View {
 /// (collapse chevron, the importance its sub-areas give it, live score). Indented with a thin rule below the first level.
 private struct StepRow: View {
     let area: Area
+    /// Shown here as a link from another area (rated once; the value is the same in both places).
+    var isLink = false
     /// 1 for the step area's children.
     let depth: Int
     let hasKids: Bool
@@ -401,7 +698,7 @@ private struct StepRow: View {
                         .accessibilityValue(isCollapsed ? "collapsed" : "expanded")
                         .accessibilityHint("Shows or hides its sub-areas")
                     } else {
-                        Text(area.name)
+                        LinkedName(name: area.name, isLink: isLink)
                             .foregroundStyle(Palette.ink)
                             .frame(minHeight: Metrics.minTouch, alignment: .leading)
                             .accessibilityHidden(true)
@@ -666,8 +963,10 @@ private struct ReviewStep: View {
     private func changes(tree: AreaTree, previous: CheckIn?) -> [ReviewChange] {
         guard let previous else { return [] }
         var out: [ReviewChange] = []
+        var seen: Set<String> = []
         for (index, top) in tree.tops.enumerated() {
-            for area in [top] + tree.descendants(of: top.id) {
+            // A linked area is listed once, under the first area it is in.
+            for area in [top] + tree.descendants(of: top.id) where seen.insert(area.id).inserted {
                 let s = tree.score(live, area)
                 let ps = tree.score(previous, area)
                 let rated = !tree.hasKids(area.id)
@@ -711,4 +1010,19 @@ private struct ReviewStep: View {
     model.ensureDraft()
     model.checkInStep = model.tree.tops.count
     return CheckInTab().environment(model)
+}
+
+/// An area's name, with a link mark when it is shown under an area it does not belong to.
+private struct LinkedName: View {
+    let name: String
+    let isLink: Bool
+
+    var body: some View {
+        if isLink {
+            (Text(Image(systemName: "link")).foregroundColor(Palette.pet) + Text(" ") + Text(name))
+                .accessibilityLabel("\(name), linked")
+        } else {
+            Text(name)
+        }
+    }
 }
