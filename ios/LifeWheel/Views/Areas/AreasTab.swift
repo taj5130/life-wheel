@@ -11,71 +11,99 @@ struct AreasTab: View {
     @State private var expanded: Set<String> = []
     /// The area whose name is being edited.
     @State private var editingId: String?
+    /// A just-added area: its placeholder name starts fully selected, so typing replaces it.
+    @State private var selectAllId: String?
 
     var body: some View {
         NavigationStack {
-            List {
-                Text("Tap a name to rename. Use ⋯ to add sub-areas, move or remove.")
-                    .font(Typo.small)
-                    .foregroundStyle(Palette.mut)
-                    .listRowSeparator(.hidden)
-
-                if model.hasLoaded && model.tree.areas.isEmpty {
-                    Text("No areas yet. Add one to begin.")
-                        .font(Typo.body)
+            ScrollViewReader { proxy in
+                List {
+                    Text("Tap a name to rename. Use ⋯ to add sub-areas, move or remove.")
+                        .font(Typo.small)
                         .foregroundStyle(Palette.mut)
-                    Button("Start with suggested areas") {
-                        Task { await model.createStarterAreas() }
-                    }
-                    .frame(minHeight: Metrics.minTouch)
-                }
+                        .listRowSeparator(.hidden)
 
-                ForEach(visibleRows) { row in
-                    AreaEditRow(
-                        area: row.area,
-                        depth: row.depth,
-                        subAreaCount: model.tree.kidsOf(row.area.id).count,
-                        isExpanded: expanded.contains(row.area.id),
-                        isEditing: editingId == row.area.id,
-                        isFirst: isFirst(row.area),
-                        isLast: isLast(row.area),
-                        onToggle: { toggle(row.area.id) },
-                        onRename: { editingId = row.area.id },
-                        onEndRename: { if editingId == row.area.id { editingId = nil } },
-                        onAddSubArea: { addSubArea(to: row.area) },
-                        onRemove: { requestRemoval(row.area) }
-                    )
-                    .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
-                }
-
-                Button {
-                    Task { await model.addArea(parentId: nil) }
-                } label: {
-                    Label("Add area", systemImage: "plus.circle.fill")
-                        .font(Typo.body.weight(.semibold))
+                    if model.hasLoaded && model.tree.areas.isEmpty {
+                        Text("No areas yet. Add one to begin.")
+                            .font(Typo.body)
+                            .foregroundStyle(Palette.mut)
+                        Button("Start with suggested areas") {
+                            Task { await model.createStarterAreas() }
+                        }
                         .frame(minHeight: Metrics.minTouch)
+                    }
+
+                    ForEach(visibleRows) { row in
+                        AreaEditRow(
+                            area: row.area,
+                            depth: row.depth,
+                            subAreaCount: model.tree.kidsOf(row.area.id).count,
+                            isExpanded: expanded.contains(row.area.id),
+                            isEditing: editingId == row.area.id,
+                            selectsAllOnFocus: selectAllId == row.area.id,
+                            isFirst: isFirst(row.area),
+                            isLast: isLast(row.area),
+                            onToggle: { toggle(row.area.id) },
+                            onRename: { editingId = row.area.id },
+                            onEndRename: {
+                                if editingId == row.area.id { editingId = nil }
+                                if selectAllId == row.area.id { selectAllId = nil }
+                            },
+                            onAddSubArea: { addSubArea(to: row.area) },
+                            onRemove: { requestRemoval(row.area) }
+                        )
+                        .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
+                        .id(row.area.id)
+                    }
+                    .onMove(perform: moveRows)
+
+                    Button {
+                        Task { await model.addArea(parentId: nil) }
+                    } label: {
+                        Label("Add area", systemImage: "plus.circle.fill")
+                            .font(Typo.body.weight(.semibold))
+                            .frame(minHeight: Metrics.minTouch)
+                    }
+                    .listRowSeparator(.hidden)
                 }
-                .listRowSeparator(.hidden)
-            }
-            .listStyle(.plain)
-            .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Areas")
-            .navigationBarTitleDisplayMode(.inline)
-            .refreshable { await model.reload() }
-            .onAppear { takePendingFocus(model.pendingFocusAreaId) }
-            .onChange(of: model.pendingFocusAreaId) { _, id in takePendingFocus(id) }
-            .confirmationDialog(
-                removalTitle,
-                isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
-                titleVisibility: .visible,
-                presenting: pendingRemoval
-            ) { area in
-                Button("Remove", role: .destructive) {
-                    Task { await model.removeArea(area) }
+                .listStyle(.plain)
+                .scrollDismissesKeyboard(.interactively)
+                .navigationTitle("Areas")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { EditButton() }
+                .refreshable { await model.reload() }
+                .onAppear { takePendingFocus(model.pendingFocusAreaId) }
+                .onChange(of: model.pendingFocusAreaId) { _, id in takePendingFocus(id) }
+                // Keep the row being named clear of the keyboard: once the keyboard is up (or straight
+                // away if it already was), scroll the row into the middle of what's still visible.
+                .task(id: editingId) {
+                    guard editingId != nil else { return }
+                    try? await Task.sleep(for: .milliseconds(650))
+                    scrollToEditing(proxy)
                 }
-            } message: { _ in
-                Text("Past check-ins keep their history.")
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                    scrollToEditing(proxy)
+                }
+                .confirmationDialog(
+                    removalTitle,
+                    isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
+                    titleVisibility: .visible,
+                    presenting: pendingRemoval
+                ) { area in
+                    Button("Remove", role: .destructive) {
+                        Task { await model.removeArea(area) }
+                    }
+                } message: { _ in
+                    Text("Past check-ins keep their history.")
+                }
             }
+        }
+    }
+
+    private func scrollToEditing(_ proxy: ScrollViewProxy) {
+        guard let id = editingId else { return }
+        withAnimation(.easeInOut(duration: 0.25)) {
+            proxy.scrollTo(id, anchor: .center)
         }
     }
 
@@ -131,6 +159,7 @@ struct AreasTab: View {
     private func takePendingFocus(_ id: String?) {
         guard let id else { return }
         editingId = id
+        selectAllId = id
         model.pendingFocusAreaId = nil
     }
 
@@ -140,6 +169,42 @@ struct AreasTab: View {
         } else {
             Task { await model.removeArea(area) }
         }
+    }
+
+    /// Drag-to-reorder: only allows moves within the same sibling group.
+    private func moveRows(from source: IndexSet, to destination: Int) {
+        let rows = visibleRows
+        guard let sourceIndex = source.first, rows.indices.contains(sourceIndex) else { return }
+        let moved = rows[sourceIndex]
+        let parentId = moved.area.parentId
+
+        // Collect all visible-row indices that belong to the same sibling group.
+        var siblingIndices: [Int] = []
+        for (i, row) in rows.enumerated() {
+            if row.area.parentId == parentId && row.depth == moved.depth {
+                siblingIndices.append(i)
+            }
+        }
+
+        // Map the flat source/destination to positions within the sibling group.
+        guard let sibFrom = siblingIndices.firstIndex(of: sourceIndex) else { return }
+        // Destination in the flat list: find the sibling position it maps to.
+        let sibTo: Int
+        if destination <= siblingIndices.first! {
+            sibTo = 0
+        } else if destination > siblingIndices.last! {
+            sibTo = siblingIndices.count
+        } else {
+            // Find the sibling slot the destination falls into.
+            sibTo = siblingIndices.firstIndex(where: { $0 >= destination }) ?? siblingIndices.count
+        }
+
+        var siblingIds = siblingIndices.map { rows[$0].area.id }
+        let id = siblingIds.remove(at: sibFrom)
+        let insertAt = sibTo > sibFrom ? sibTo - 1 : sibTo
+        siblingIds.insert(id, at: min(insertAt, siblingIds.count))
+
+        Task { await model.reorderAreas(parentId: parentId, orderedIds: siblingIds) }
     }
 }
 
@@ -152,6 +217,7 @@ private struct AreaEditRow: View {
     let subAreaCount: Int
     let isExpanded: Bool
     let isEditing: Bool
+    let selectsAllOnFocus: Bool
     let isFirst: Bool
     let isLast: Bool
     let onToggle: () -> Void
@@ -219,6 +285,12 @@ private struct AreaEditRow: View {
             // Let the field (or a newly added row) settle before focusing it.
             try? await Task.sleep(for: .milliseconds(250))
             focused = true
+            if selectsAllOnFocus {
+                // SwiftUI on iOS 17 has no selection binding for TextField; ask the field, now first
+                // responder, to select its text once the keyboard has attached.
+                try? await Task.sleep(for: .milliseconds(50))
+                UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil)
+            }
         }
         .onChange(of: focused) { _, isFocused in
             // Losing focus saves, also when another row's name was tapped meanwhile.

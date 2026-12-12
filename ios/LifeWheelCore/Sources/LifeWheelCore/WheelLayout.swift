@@ -96,7 +96,8 @@ public struct WheelLayout: Sendable {
         tree: AreaTree, checkIn c: CheckIn?, previous p: CheckIn?, scope scopeId: String?,
         width W: Double, height H: Double,
         lineHeight: Double = 16,
-        measure: Measure = { WheelLayout.estimatedWidth($0, bold: $1) }
+        measure: Measure = { WheelLayout.estimatedWidth($0, bold: $1) },
+        labelRoom fixedRoom: Double? = nil
     ) {
         let cx = W / 2, cy = H / 2
         width = W
@@ -109,8 +110,7 @@ public struct WheelLayout: Sendable {
         zeroAreas = level.filter { tree.importance(c, $0) == 0 }
         let totalImportance = visible.reduce(0.0) { $0 + tree.importance(c, $1) }
         let tw = totalImportance > 0 ? totalImportance : 1
-        let narrow = W < 520
-        let labelRoom: Double = narrow ? (visible.count <= 4 ? 100 : 56) : 128
+        let labelRoom = fixedRoom ?? WheelLayout.labelRoom(width: W, wedges: visible.count)
         let R = max(70, min(W / 2 - labelRoom, H / 2 - 30))
         self.R = R
         r0 = R * 0.25
@@ -151,8 +151,8 @@ public struct WheelLayout: Sendable {
                 hot: hot, hasKids: tree.hasKids(area.id), slices: slices
             ))
 
-            // Label outside at the mid-angle, R + 10 away. Like the web wheel: one line when it fits,
-            // else the name wraps onto two lines (only a single over-long word is truncated).
+            // Label outside at the mid-angle, R + 10 away: one line when it fits, else the name wraps,
+            // and a word too long for the room is broken with a hyphen.
             let cs = cos(m), sn = sin(m)
             let anchor: LabelAnchor = abs(cs) < 0.25 ? .middle : cs > 0 ? .start : .end
             let lx = cx + (R + 10) * cs
@@ -187,6 +187,12 @@ public struct WheelLayout: Sendable {
         self.labels = labels
     }
 
+    /// Room left beside the wheel for labels (spec section 5): 128 wide, and when narrow (under 520)
+    /// 100 for up to 4 wedges, else 56.
+    public static func labelRoom(width W: Double, wedges: Int) -> Double {
+        W < 520 ? (wedges <= 4 ? 100 : 56) : 128
+    }
+
     /// A rough width for a 13 pt system font, for tests and callers that cannot measure text.
     public static func estimatedWidth(_ s: String, bold: Bool) -> Double {
         Double(s.count) * (bold ? 7.6 : 7.0)
@@ -202,9 +208,10 @@ public struct WheelLayout: Sendable {
         }
     }
 
-    /// Fit "name score" into `room` points (the web wheel's `labelLines`): one line if it fits; else
-    /// the name wrapped by words onto at most two lines (a line that is still too wide is truncated
-    /// with "…"), with the score after the last line if it fits there, or on a line of its own.
+    /// Fit "name score" into `room` points: one line if it fits; else the name wrapped by words onto
+    /// at most four lines, a word wider than the room broken with a hyphen (only a name longer than
+    /// four lines is truncated with "…"), with the score after the last line if it fits there, or on
+    /// a line of its own.
     public static func labelLines(name: String, value: String, room: Double, measure: Measure) -> [LabelPart] {
         let wS = measure(" " + value, true)
         if measure(name, false) + wS <= room { return [LabelPart(name, value)] }
@@ -212,19 +219,33 @@ public struct WheelLayout: Sendable {
         var lines: [String] = []
         var cur = ""
         for word in name.split(whereSeparator: { $0.isWhitespace }).map(String.init) {
-            let next = cur.isEmpty ? word : cur + " " + word
-            if cur.isEmpty || measure(next, false) <= room {
-                cur = next
-            } else {
-                lines.append(cur)
-                cur = word
+            if measure(word, false) <= room {
+                let next = cur.isEmpty ? word : cur + " " + word
+                if cur.isEmpty || measure(next, false) <= room {
+                    cur = next
+                } else {
+                    lines.append(cur)
+                    cur = word
+                }
+                continue
             }
+            // Too wide on its own: start it on a new line and break it with hyphens.
+            if !cur.isEmpty { lines.append(cur) }
+            var rest = Substring(word)
+            while measure(String(rest), false) > room && rest.count > 3 {
+                var k = rest.count - 2 // leave at least two letters for the next line
+                while k > 2 && measure(String(rest.prefix(k)) + "-", false) > room { k -= 1 }
+                k = syllableBreak(String(rest), before: k) ?? k
+                lines.append(String(rest.prefix(k)) + "-")
+                rest = rest.dropFirst(k)
+            }
+            cur = String(rest)
         }
         if !cur.isEmpty { lines.append(cur) }
         if lines.isEmpty { return [LabelPart("", value)] }
 
-        var out = Array(lines.prefix(2))
-        if lines.count > 2 { out[1] = lines[1...].joined(separator: " ") }
+        var out = Array(lines.prefix(4))
+        if lines.count > 4 { out[3] = lines[3...].joined(separator: " ") }
         for i in out.indices where measure(out[i], false) > room {
             var t = out[i]
             while t.count > 1 && measure(trimmedEnd(t) + "…", false) > room { t.removeLast() }
@@ -239,6 +260,22 @@ public struct WheelLayout: Sendable {
             parts.append(LabelPart("", value))
         }
         return parts
+    }
+
+    /// Where the language's hyphenation rules would break `word`, at or before `limit` characters
+    /// and after at least two; nil when there is no such place.
+    static func syllableBreak(_ word: String, before limit: Int) -> Int? {
+        #if canImport(CoreFoundation) && canImport(Darwin)
+        let cf = word as CFString
+        let length = CFStringGetLength(cf)
+        guard limit > 2, limit < length else { return nil }
+        let locale = CFLocaleCopyCurrent()
+        let at = CFStringGetHyphenationLocationBeforeIndex(
+            cf, limit + 1, CFRange(location: 0, length: length), 0, locale, nil)
+        return at != kCFNotFound && at >= 2 && at <= limit ? at : nil
+        #else
+        return nil
+        #endif
     }
 
     private static func trimmedEnd(_ s: String) -> String {

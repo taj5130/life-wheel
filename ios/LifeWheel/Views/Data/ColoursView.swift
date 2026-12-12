@@ -1,6 +1,13 @@
 import SwiftUI
 import UIKit
 import WidgetKit
+import LifeWheelCore
+
+/// What the colour controls are changing: one of your colours, or a point on the By score scale.
+private enum Editing: Hashable {
+    case role(PaletteRole)
+    case stop(UUID)
+}
 
 /// Data › Colours: your own wheel at the top, always in full colour, and the controls for one
 /// colour at a time under it, so a change shows on the wheel as you make it. (The system colour
@@ -10,11 +17,12 @@ struct ColoursView: View {
     @Environment(\.colorScheme) private var scheme
     private var store = PaletteStore.shared
 
-    @State private var role: PaletteRole = .acc
+    @State private var editing: Editing = .role(.acc)
     @State private var hue: Double = 0
     @State private var saturation: Double = 0
     @State private var brightness: Double = 0
     @State private var hexText = ""
+    @State private var originalHex: UInt32?
     @FocusState private var hexFocused: Bool
 
     var body: some View {
@@ -31,6 +39,8 @@ struct ColoursView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    fillChooser
+                    if store.fill == .gradient { scaleEditor }
                     roleChooser
                     sliders
                     hexRow
@@ -38,7 +48,8 @@ struct ColoursView: View {
                         Button("Use the default colours") {
                             store.resetAll()
                             WidgetCenter.shared.reloadAllTimelines()
-                            load(role)
+                            editing = .role(.acc)
+                            load()
                         }
                         .font(Typo.body)
                     }
@@ -53,25 +64,47 @@ struct ColoursView: View {
         .background(Palette.pane)
         .navigationTitle("Colours")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { load(role) }
-        .onChange(of: role) { _, new in load(new) }
+        .onAppear { load() }
+        .onChange(of: editing) { load() }
+        .onChange(of: store.fill) { if store.fill == .solid, case .stop = editing { editing = .role(.acc) } }
     }
 
     // MARK: Parts
 
+    private var fillChooser: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Fill")
+                .font(Typo.small)
+                .foregroundStyle(Palette.mut)
+            Picker("Fill", selection: Binding(get: { store.fill }, set: { f in
+                withAnimation(.easeInOut(duration: 0.25)) { store.setFill(f) }
+                WidgetCenter.shared.reloadAllTimelines()
+            })) {
+                ForEach(WheelFill.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Text(store.fill.summary)
+                .font(Typo.small)
+                .foregroundStyle(Palette.mut)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .background(Palette.bg, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+    }
+
     private var roleChooser: some View {
         VStack(spacing: 0) {
             ForEach(PaletteRole.allCases) { r in
-                Button { role = r } label: {
+                Button { editing = .role(r) } label: {
                     HStack(spacing: 12) {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(color(r))
+                            .fill(Palette.color(r))
                             .frame(width: 34, height: 22)
                         Text(r.title)
                             .font(Typo.body)
                             .foregroundStyle(Palette.ink)
                         Spacer()
-                        if r == role {
+                        if editing == .role(r) {
                             Image(systemName: "checkmark")
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(Palette.pet)
@@ -79,11 +112,11 @@ struct ColoursView: View {
                     }
                     .frame(minHeight: Metrics.minTouch)
                     .padding(.horizontal, 14)
-                    .background(r == role ? Palette.pet.opacity(0.08) : .clear)
+                    .background(editing == .role(r) ? Palette.pet.opacity(0.08) : .clear)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(r == role ? .isSelected : [])
+                .accessibilityAddTraits(editing == .role(r) ? .isSelected : [])
                 if r != PaletteRole.allCases.last { Divider().padding(.leading, 60) }
             }
         }
@@ -92,6 +125,14 @@ struct ColoursView: View {
 
     private var sliders: some View {
         VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                editingHeader
+                Spacer()
+                if let orig = originalHex, orig != currentHex {
+                    Button("Undo") { revert(to: orig) }
+                        .font(Typo.small.weight(.medium))
+                }
+            }
             GradientSlider(title: "Hue", value: $hue,
                            colors: stride(from: 0.0, through: 1.0, by: 1.0 / 12).map {
                                Color(hue: $0, saturation: max(saturation, 0.6), brightness: max(brightness, 0.8))
@@ -130,20 +171,148 @@ struct ColoursView: View {
         .background(Palette.bg, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
     }
 
-    // MARK: State
+    // MARK: Scale
 
-    private func color(_ r: PaletteRole) -> Color {
-        switch r {
-        case .acc: Palette.acc
-        case .accSoft: Palette.accSoft
-        case .fine: Palette.fine
-        case .pet: Palette.pet
+    private var scaleEditor: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Scale")
+                    .font(Typo.small)
+                    .foregroundStyle(Palette.mut)
+                Spacer()
+                if store.customScale != nil {
+                    Button("Reset scale") {
+                        withAnimation(.easeInOut(duration: 0.25)) { store.resetScale() }
+                        editing = .stop(store.scale[0].id)
+                        WidgetCenter.shared.reloadAllTimelines()
+                    }
+                    .font(Typo.small)
+                }
+            }
+            ScaleBar(stops: store.scale, selected: selectedStop?.id,
+                     onSelect: { editing = .stop($0) },
+                     onMove: { id, score in move(id, to: score) },
+                     onEnd: { WidgetCenter.shared.reloadAllTimelines() })
+            HStack {
+                Button { addPoint() } label: {
+                    Label("Add a point", systemImage: "plus.circle.fill")
+                }
+                .disabled(store.scale.count >= ScaleStop.most)
+                Spacer()
+                Button(role: .destructive) { removePoint() } label: {
+                    Label("Remove point", systemImage: "minus.circle")
+                }
+                .disabled(selectedStop == nil || store.scale.count <= 2)
+            }
+            .font(Typo.body)
+            .frame(minHeight: Metrics.minTouch)
+        }
+        .padding(14)
+        .background(Palette.bg, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
+    }
+
+    /// What the sliders change, and for a scale point that uses one of your colours, a way to give
+    /// it its own.
+    private var editingHeader: some View {
+        HStack(alignment: .firstTextBaseline) {
+            switch editing {
+            case .role(let r):
+                Text(r.title)
+            case .stop:
+                if let stop = selectedStop {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Point at \(Format.score(stop.score))")
+                        if let r = stop.role {
+                            Text("Uses your \(r.title) colour, so changing it changes that colour too.")
+                                .foregroundStyle(Palette.mut)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer()
+                    if stop.role != nil {
+                        Button("Own colour") { unlink() }
+                    }
+                }
+            }
+        }
+        .font(Typo.small)
+        .foregroundStyle(Palette.ink)
+    }
+
+    private var selectedStop: ScaleStop? {
+        guard case .stop(let id) = editing else { return nil }
+        return store.scale.first { $0.id == id }
+    }
+
+    /// Changes the scale, turning the default into your own first.
+    private func editScale(_ change: (inout [ScaleStop]) -> Void) {
+        var stops = store.scale
+        change(&stops)
+        store.setScale(stops)
+    }
+
+    private func move(_ id: UUID, to score: Double) {
+        editing = .stop(id)
+        editScale { stops in
+            if let i = stops.firstIndex(where: { $0.id == id }) { stops[i].score = score }
         }
     }
 
-    /// Reads the role's present colour into the sliders.
-    private func load(_ r: PaletteRole) {
-        let hex = PaletteStore.hex(of: color(r), dark: scheme == .dark)
+    /// Adds a point in the middle of the widest gap, in the colour the scale has there now.
+    private func addPoint() {
+        let scores = [0.0] + store.scale.map(\.score) + [10.0]
+        var best = (gap: -1.0, at: 5.0)
+        for (a, b) in zip(scores, scores.dropFirst()) where b - a > best.gap {
+            best = (b - a, (a + b) / 2)
+        }
+        let at = (best.at * 10).rounded() / 10
+        let hex = PaletteStore.hex(of: WheelPainter.scoreColor(at), dark: scheme == .dark)
+        let stop = ScaleStop(score: at, hex: hex)
+        withAnimation(.easeInOut(duration: 0.2)) { editScale { $0.append(stop) } }
+        editing = .stop(stop.id)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private func removePoint() {
+        guard let stop = selectedStop, store.scale.count > 2 else { return }
+        let i = store.scale.firstIndex(of: stop) ?? 0
+        withAnimation(.easeInOut(duration: 0.2)) { editScale { $0.removeAll { $0.id == stop.id } } }
+        editing = .stop(store.scale[min(i, store.scale.count - 1)].id)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// Gives a point that uses one of your colours a colour of its own, starting from the same one.
+    private func unlink() {
+        guard let stop = selectedStop, stop.role != nil else { return }
+        let hex = PaletteStore.hex(of: WheelPainter.color(of: stop), dark: scheme == .dark)
+        editScale { stops in
+            if let i = stops.firstIndex(where: { $0.id == stop.id }) { stops[i].role = nil; stops[i].hex = hex }
+        }
+    }
+
+    // MARK: State
+
+    private var currentColor: Color {
+        switch editing {
+        case .role(let r): Palette.color(r)
+        case .stop: selectedStop.map(WheelPainter.color(of:)) ?? Palette.acc
+        }
+    }
+
+    private var currentHex: UInt32 {
+        PaletteStore.hex(of: currentColor, dark: scheme == .dark)
+    }
+
+    private func revert(to hex: UInt32) {
+        write(hex)
+        originalHex = hex
+        load()
+    }
+
+    /// Reads the colour being edited into the sliders.
+    private func load() {
+        let hex = PaletteStore.hex(of: currentColor, dark: scheme == .dark)
+        originalHex = hex
         let ui = UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                          blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -156,6 +325,25 @@ struct ColoursView: View {
 
     @State private var loading = false
 
+    /// Writes a colour to what is being edited: one of your colours, or a scale point (a point that
+    /// uses one of your colours changes that colour).
+    private func write(_ hex: UInt32) {
+        switch editing {
+        case .role(let r):
+            store.set(r, hex)
+        case .stop(let id):
+            guard let stop = selectedStop else { return }
+            if let r = stop.role {
+                store.set(r, hex)
+            } else {
+                editScale { stops in
+                    if let i = stops.firstIndex(where: { $0.id == id }) { stops[i].hex = hex }
+                }
+            }
+        }
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
     private func apply() {
         guard !loading else { return }
         let ui = UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: 1)
@@ -163,20 +351,110 @@ struct ColoursView: View {
         ui.getRed(&r, green: &g, blue: &b, alpha: &a)
         func byte(_ v: CGFloat) -> UInt32 { UInt32(max(0, min(255, (v * 255).rounded()))) }
         let hex = byte(r) << 16 | byte(g) << 8 | byte(b)
-        store.set(role, hex)
+        write(hex)
         if !hexFocused { hexText = String(format: "%06X", hex) }
-        WidgetCenter.shared.reloadAllTimelines()
     }
 
     private func applyHex() {
         let digits = hexText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
         guard digits.count == 6, let hex = UInt32(digits, radix: 16) else {
-            load(role)
+            load()
             return
         }
-        store.set(role, hex)
-        WidgetCenter.shared.reloadAllTimelines()
-        load(role)
+        write(hex)
+        load()
+    }
+}
+
+/// The By score scale: a 0–10 gradient bar with a round handle for each point. Tap a handle to
+/// choose it, drag it to move it.
+private struct ScaleBar: View {
+    let stops: [ScaleStop]
+    let selected: UUID?
+    let onSelect: (UUID) -> Void
+    let onMove: (UUID, Double) -> Void
+    let onEnd: () -> Void
+
+    private let handle: CGFloat = 28
+
+    @ViewBuilder
+    private func pointView(_ stop: ScaleStop, inset: CGFloat, span: CGFloat) -> some View {
+        let on = stop.id == selected
+        let x = inset + span * CGFloat(stop.score / 10)
+        if on {
+            Text(Format.score(stop.score))
+                .font(Typo.small.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Palette.ink)
+                .fixedSize()
+                .frame(width: 60)
+                .position(x: x, y: 11)
+        }
+        knob(stop, on: on)
+            .position(x: x, y: 30 + handle / 2)
+            .gesture(drag(stop, inset: inset, span: span))
+            .accessibilityElement()
+            .accessibilityLabel("Point at \(Format.score(stop.score))")
+            .accessibilityValue(stop.role.map { "Uses your \($0.title) colour" } ?? "Own colour")
+            .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
+            .accessibilityAction { onSelect(stop.id) }
+            .accessibilityAdjustableAction { dir in
+                let step = dir == .increment ? 0.5 : -0.5
+                onMove(stop.id, min(10, max(0, stop.score + step)))
+                onEnd()
+            }
+    }
+
+    private func knob(_ stop: ScaleStop, on: Bool) -> some View {
+        let ring: Color = on ? Palette.pet : Palette.line
+        return Circle()
+            .fill(WheelPainter.color(of: stop))
+            .overlay(Circle().stroke(Color.white, lineWidth: 3))
+            .overlay(Circle().stroke(ring, lineWidth: on ? 2.5 : 1).padding(on ? -3 : -0.5))
+            .shadow(color: .black.opacity(0.2), radius: 2, y: 1)
+            .frame(width: handle, height: handle)
+            .scaleEffect(on ? 1.12 : 1)
+    }
+
+    private func drag(_ stop: ScaleStop, inset: CGFloat, span: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("scale"))
+            .onChanged { g in
+                if g.translation == .zero { onSelect(stop.id); return }
+                let v = min(10, max(0, Double((g.location.x - inset) / span) * 10))
+                onMove(stop.id, (v * 10).rounded() / 10)
+            }
+            .onEnded { _ in onEnd() }
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            GeometryReader { geo in
+                let inset = handle / 2, span = max(1, geo.size.width - handle)
+                ZStack(alignment: .topLeading) {
+                    Capsule()
+                        .fill(LinearGradient(gradient: WheelPainter.scoreGradient(stops),
+                                             startPoint: .leading, endPoint: .trailing))
+                        .overlay(Capsule().stroke(Palette.line))
+                        .frame(width: span, height: 16)
+                        .offset(x: inset, y: 30 + (handle - 16) / 2)
+                    ForEach(stops) { stop in
+                        pointView(stop, inset: inset, span: span)
+                    }
+                }
+                .coordinateSpace(name: "scale")
+                .animation(.easeOut(duration: 0.12), value: selected)
+            }
+            .frame(height: 30 + handle)
+            HStack {
+                Text("0")
+                Spacer()
+                Text("5")
+                Spacer()
+                Text("10")
+            }
+            .font(Typo.small.monospacedDigit())
+            .foregroundStyle(Palette.mut)
+            .padding(.horizontal, handle / 2 - 4)
+        }
     }
 }
 
@@ -192,11 +470,11 @@ private struct GradientSlider: View {
                 .font(Typo.small)
                 .foregroundStyle(Palette.mut)
             GeometryReader { geo in
-                let w = geo.size.width, knob: CGFloat = 28
+                let w = geo.size.width, knob: CGFloat = 44
                 ZStack(alignment: .leading) {
                     Capsule()
                         .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
-                        .frame(height: 14)
+                        .frame(height: 28)
                         .overlay(Capsule().stroke(Palette.line))
                     Circle()
                         .fill(.white)
@@ -210,7 +488,7 @@ private struct GradientSlider: View {
                     value = min(1, max(0, (g.location.x - knob / 2) / max(1, w - knob)))
                 })
             }
-            .frame(height: 28)
+            .frame(height: 44)
         }
         .accessibilityElement()
         .accessibilityLabel(title)

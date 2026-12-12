@@ -5,7 +5,7 @@ import UIKit
 /// The four colours you can pick yourself (Data › Colours). A pick is kept in the App Group's
 /// defaults, so the widget draws with it too, and is used as it is in light and dark mode. With no
 /// pick, `Palette` uses its own light and dark defaults.
-enum PaletteRole: String, CaseIterable, Identifiable {
+enum PaletteRole: String, CaseIterable, Identifiable, Codable {
     case acc, accSoft, fine, pet
     var id: String { rawValue }
 
@@ -19,12 +19,58 @@ enum PaletteRole: String, CaseIterable, Identifiable {
     }
 }
 
+/// How the wheel fills its slices (Data › Colours › Fill).
+enum WheelFill: String, CaseIterable, Identifiable {
+    /// One of the three colours: focus now, worth working on too, fine.
+    case solid
+    /// One colour per slice, picked by its score from your colour scale (`PaletteStore.scale`).
+    case gradient
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .solid: "Solid"
+        case .gradient: "By score"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .solid: "Red is where to focus now, orange is worth working on too, blue is fine."
+        case .gradient: "Each slice's colour comes from its score on the scale below. Drag a point to move it, or tap it to change its colour."
+        }
+    }
+}
+
+/// One point on the By score colour scale: a score from 0 to 10 and its colour. A point can use
+/// one of your wheel colours, so changing that colour changes the scale too, or a colour of its own.
+struct ScaleStop: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var score: Double
+    /// Set when the point uses a wheel colour.
+    var role: PaletteRole?
+    /// 0xRRGGBB when the point has a colour of its own.
+    var hex: UInt32?
+
+    /// Your three wheel colours: Focus now at 0, Worth working on too at 2, Fine at 10.
+    static let defaults: [ScaleStop] = [
+        ScaleStop(score: 0, role: .acc), ScaleStop(score: 2, role: .accSoft), ScaleStop(score: 10, role: .fine),
+    ]
+    static let most = 8
+}
+
 @Observable
 final class PaletteStore {
     static let shared = PaletteStore()
 
     /// Your picks as 0xRRGGBB, by role.
     private(set) var picks: [PaletteRole: UInt32] = [:]
+    /// How the wheel fills its slices.
+    private(set) var fill: WheelFill = .solid
+    /// The By score colour scale, sorted by score; `nil` until you change it from the default.
+    private(set) var customScale: [ScaleStop]?
+    /// The By score colour scale in use, sorted by score.
+    var scale: [ScaleStop] { customScale ?? ScaleStop.defaults }
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -40,7 +86,35 @@ final class PaletteStore {
             if let n = defaults.object(forKey: key(role)) as? Int { found[role] = UInt32(truncatingIfNeeded: n) }
         }
         if found != picks { picks = found }
+        let f = defaults.string(forKey: Self.fillKey).flatMap(WheelFill.init(rawValue:)) ?? .solid
+        if f != fill { fill = f }
+        let s = defaults.data(forKey: Self.scaleKey).flatMap { try? JSONDecoder().decode([ScaleStop].self, from: $0) }
+        if s != customScale { customScale = s.flatMap { $0.count >= 2 ? $0 : nil } }
     }
+
+    /// Replaces the colour scale. Keeps it sorted; fewer than two points is ignored.
+    func setScale(_ stops: [ScaleStop]) {
+        guard stops.count >= 2 else { return }
+        let sorted = stops.sorted { $0.score < $1.score }
+        guard sorted != scale else { return }
+        customScale = sorted
+        if let data = try? JSONEncoder().encode(sorted) { defaults.set(data, forKey: Self.scaleKey) }
+    }
+
+    func resetScale() {
+        customScale = nil
+        defaults.removeObject(forKey: Self.scaleKey)
+    }
+
+    private static let scaleKey = "palette.scale"
+
+    func setFill(_ f: WheelFill) {
+        guard f != fill else { return }
+        fill = f
+        defaults.set(f.rawValue, forKey: Self.fillKey)
+    }
+
+    private static let fillKey = "palette.fill"
 
     func set(_ role: PaletteRole, _ hex: UInt32) {
         guard picks[role] != hex else { return }
@@ -50,10 +124,14 @@ final class PaletteStore {
 
     func resetAll() {
         for role in PaletteRole.allCases { defaults.removeObject(forKey: key(role)) }
+        defaults.removeObject(forKey: Self.fillKey)
+        defaults.removeObject(forKey: Self.scaleKey)
         picks = [:]
+        fill = .solid
+        customScale = nil
     }
 
-    var hasPicks: Bool { !picks.isEmpty }
+    var hasPicks: Bool { !picks.isEmpty || fill != .solid || customScale != nil }
 
     private func key(_ role: PaletteRole) -> String { "palette." + role.rawValue }
 

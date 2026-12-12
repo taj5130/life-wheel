@@ -255,12 +255,11 @@ public extension AreaTree {
     }
 }
 
-/// How many rows are highlighted ("hot") when n rows are ranked.
-public func nHot(_ n: Int) -> Int { min(3, (n + 2) / 3) }
-
 public extension AreaTree {
     /// Where to focus: the bottom-level areas under the scope (the whole tree when nil), each ranked
     /// by its own importance × distance from 10, wherever it sits.
+    ///
+    /// Hot/warm are ratio-based: when priorities cluster (scores are close together), more items light up.
     func focus(_ c: CheckIn?, _ prev: CheckIn?, scope scopeId: String? = nil) -> [FocusRow] {
         var bottom: [(area: Area, branchId: String)] = []
         func walk(_ list: [Area], _ branchId: String?, _ depth: Int) {
@@ -295,19 +294,13 @@ public extension AreaTree {
             if x.importance != y.importance { return x.importance > y.importance }
             return (order[x.areaId] ?? 0) < (order[y.areaId] ?? 0)
         }
-        // The first nHot rows, plus any row tied with the last of them, so a tie never splits on
-        // tree order.
-        let n = nHot(rows.count)
-        let cut = n > 0 ? rows[n - 1].priority : .infinity
+        // Ratio-based: hot = within 80% of top priority, warm = within 60%.
+        let top = rows.first?.priority ?? 0
         for i in rows.indices {
-            rows[i].hot = rows[i].priority > 0 && rows[i].priority >= cut - 1e-9
+            rows[i].hot = rows[i].priority > 0 && rows[i].priority >= top * 0.8 - 1e-9
         }
-        // "Warm": the next nHot rows after the hot ones, ties at their cutoff included.
-        let h = rows.filter(\.hot).count
-        let last = min(h + n, rows.count) - 1
-        let cut2 = h > 0 && last >= h ? rows[last].priority : .infinity
         for i in rows.indices {
-            rows[i].warm = !rows[i].hot && rows[i].priority > 0 && rows[i].priority >= cut2 - 1e-9
+            rows[i].warm = !rows[i].hot && rows[i].priority > 0 && rows[i].priority >= top * 0.6 - 1e-9
         }
         // Inside an opened area the colours are still the whole wheel's: an area that is fine
         // compared with everything else stays blue, however it ranks among its siblings.

@@ -4,6 +4,10 @@ import Observation
 import SwiftUI
 import WidgetKit
 
+enum CheckInMode: Hashable {
+    case full, quick, focused
+}
+
 enum AppTab: Hashable {
     case wheel, checkIn, history, areas
 }
@@ -42,6 +46,7 @@ final class AppModel {
     /// The check-in stepper's step: 0..<tops.count is one top-level area each, tops.count is Review.
     /// Kept here so the step survives tab changes along with the draft.
     var checkInStep = 0
+    var checkInMode: CheckInMode? = nil
     /// The draft has unsaved changes.
     var draftDirty = false
     var isSaving = false
@@ -84,6 +89,7 @@ final class AppModel {
         draft = nil
         draftDirty = false
         checkInStep = 0
+        checkInMode = nil
         pendingFocusAreaId = nil
         toast = nil
     }
@@ -188,6 +194,24 @@ final class AppModel {
         return CalendarDate.daysBetween(l.date, CalendarDate.today())
     }
 
+    /// Time-adaptive suggestion: quick for recent, focused for moderate gaps, full for long gaps.
+    var suggestedMode: CheckInMode {
+        guard let days = daysSinceLast else { return .full }
+        if days <= 2 { return .quick }
+        if days <= 6 {
+            if !focusTops.isEmpty && focusTops.count < tree.tops.count { return .focused }
+        }
+        return .full
+    }
+
+    /// Top-level areas that contain hot or warm focus items.
+    var focusTops: [Area] {
+        guard let c = latest else { return [] }
+        let rows = tree.focus(c, wheelPrevious)
+        let needsWork = Set(rows.filter { $0.hot || $0.warm }.map(\.branchId))
+        return tree.tops.filter { needsWork.contains($0.id) }
+    }
+
     func showOnWheel(_ checkIn: CheckIn) {
         viewingId = checkIn.id == latest?.id ? nil : checkIn.id
         tab = .wheel
@@ -213,6 +237,7 @@ final class AppModel {
         draft = CheckInDraft.editing(tree: tree, checkIn: checkIn)
         draftDirty = false
         checkInStep = 0
+        checkInMode = .full
         tab = .checkIn
     }
 
@@ -220,6 +245,7 @@ final class AppModel {
         draft = nil
         draftDirty = false
         checkInStep = 0
+        checkInMode = nil
         ensureDraft()
     }
 
@@ -237,6 +263,7 @@ final class AppModel {
             draft = nil
             draftDirty = false
             checkInStep = 0
+            checkInMode = nil
             await reload()
             viewingId = id == latest?.id ? nil : id
             tab = .wheel
@@ -339,6 +366,18 @@ final class AppModel {
         do {
             try await backend.setSortOrder(id: area.id, sortOrder: mine)
             try await backend.setSortOrder(id: other.id, sortOrder: theirs)
+        } catch {
+            showToast("Could not save that change.")
+        }
+        await reload()
+    }
+
+    /// Reorder siblings under `parentId` to match the given id order (from drag-and-drop).
+    func reorderAreas(parentId: String?, orderedIds: [String]) async {
+        do {
+            for (i, id) in orderedIds.enumerated() {
+                try await backend.setSortOrder(id: id, sortOrder: i)
+            }
         } catch {
             showToast("Could not save that change.")
         }

@@ -114,6 +114,25 @@ final class WheelLayoutTests: XCTestCase {
         XCTAssertEqual(w.labels.first?.anchor, .start)
     }
 
+    func testLongNameStaysOutsideWhenTheRoomIsFixed() {
+        let areas = [
+            Area(id: "a", parentId: nil, name: "Satisfaction", sortOrder: 0, defaultImportance: 1),
+            Area(id: "b", parentId: nil, name: "Pay", sortOrder: 1, defaultImportance: 1),
+        ]
+        let tree = AreaTree(areas)
+        let c = CheckIn(id: "c", date: "2026-01-01", createdAt: "x", items: [
+            "a": CheckInItem(score: 7, importance: 1), "b": CheckInItem(score: 8, importance: 1),
+        ])
+        // The room a busier level would get (56) keeps the wheel large and leaves ~42 pt beside it.
+        let w = WheelLayout(tree: tree, checkIn: c, previous: nil, scope: nil, width: 400, height: 400, labelRoom: 56)
+        XCTAssertEqual(w.R, 144, accuracy: 1e-9)
+        let sat = w.labels.first { $0.areaId == "a" }!
+        XCTAssertEqual(sat.anchor, .start)
+        XCTAssertGreaterThan(sat.x - w.cx, w.R) // beside the wheel, not over it
+        XCTAssertFalse(sat.lines.contains { $0.text.hasSuffix("…") })
+        XCTAssertEqual(sat.lines.map(\.text).joined().replacingOccurrences(of: "-", with: ""), "Satisfaction")
+    }
+
     /// 7 pt per character, 8 pt per bold character: predictable widths for the label tests.
     private let fixed: WheelLayout.Measure = { s, bold in Double(s.count) * (bold ? 8 : 7) }
 
@@ -136,14 +155,27 @@ final class WheelLayoutTests: XCTestCase {
     }
 
     func testLabelTruncatesOnlyWhatCannotWrap() {
-        // More than two lines' worth: the second line takes the rest and is truncated.
-        let parts = WheelLayout.labelLines(name: "Home and family and friends", value: "5", room: 60, measure: fixed)
-        XCTAssertEqual(parts.map(\.text), ["Home and", "family…", ""])
+        // More than four lines' worth: the fourth line takes the rest and is truncated.
+        let parts = WheelLayout.labelLines(name: "Home and family and all of my friends", value: "5", room: 60, measure: fixed)
+        XCTAssertEqual(parts.map(\.text), ["Home and", "family", "and all", "of my f…", ""])
         XCTAssertEqual(parts.last?.value, "5")
-        // A single long word.
-        let word = WheelLayout.labelLines(name: "Supercalifragilistic", value: "5", room: 50, measure: fixed)
-        XCTAssertEqual(word.first?.text, "Superc…")
+    }
+
+    func testLongWordBreaksWithAHyphen() {
+        // "Satisfaction" (84) is wider than 50: it is broken, every piece fits, nothing is lost.
+        let word = WheelLayout.labelLines(name: "Satisfaction", value: "7", room: 50, measure: fixed)
+        XCTAssertEqual(word.map(\.text), ["Satis-", "faction", ""])
+        XCTAssertEqual(word.last?.value, "7")
         XCTAssertTrue(word.allSatisfy { fixed($0.text, false) <= 50 })
+        // Two long words: nothing cut off.
+        let two = WheelLayout.labelLines(name: "Consistent bedtime", value: "5", room: 50, measure: fixed)
+        XCTAssertFalse(two.contains { $0.text.hasSuffix("…") })
+        XCTAssertEqual(two.map(\.text).joined(separator: " ").replacingOccurrences(of: "- ", with: ""), "Consistent bedtime ")
+        // A long word after a short one starts on a line of its own.
+        XCTAssertEqual(
+            WheelLayout.labelLines(name: "Job satisfaction", value: "7", room: 50, measure: fixed).map(\.text),
+            ["Job", "satis-", "faction", ""]
+        )
     }
 
     func testSideLabelLinesAreCentred() {

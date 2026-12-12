@@ -70,15 +70,13 @@ struct WheelTab: View {
 
         KPIHeader(checkIn: c, previous: prev)
 
-        if scope != nil {
-            LevelTrail(tree: model.tree, scope: scope) { model.wheelScope = $0 }
-        }
+        // Shown at the top level too ("All areas"), so opening an area doesn't push the wheel down.
+        LevelTrail(tree: model.tree, scope: scope) { model.wheelScope = $0 }
 
         WheelView(tree: model.tree, checkIn: c, previous: prev, scope: scope) { id in
             withAnimation(.easeInOut(duration: 0.2)) { model.wheelScope = id }
         }
         .frame(maxWidth: .infinity)
-        .id(scope ?? "top")
 
         let zero = model.tree.level(scope).filter { model.tree.importance(c, $0) == 0 }
         if !zero.isEmpty {
@@ -162,15 +160,27 @@ struct WheelLegend: View {
                 HStack(spacing: 14) { width; previous }
                 VStack(alignment: .leading, spacing: 4) { width; previous }
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) { focusNow; worthToo }
-                VStack(alignment: .leading, spacing: 4) { focusNow; worthToo }
+            if PaletteStore.shared.fill == .gradient {
+                HStack(spacing: 6) {
+                    Text("Score 0")
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(LinearGradient(gradient: WheelPainter.scoreGradient(), startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 80, height: 8)
+                    Text("10")
+                }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) { focusNow; worthToo }
+                    VStack(alignment: .leading, spacing: 4) { focusNow; worthToo }
+                }
             }
         }
         .font(Typo.small)
         .foregroundStyle(Palette.mut)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Legend: wedge width is importance, fill is score, the thin line is the previous check-in. Red is where to focus now, orange is worth working on too. Tap a sliced wedge to open it.")
+        .accessibilityLabel(PaletteStore.shared.fill == .gradient
+            ? "Legend: wedge width is importance, fill is score, the thin line is the previous check-in. Each slice's colour comes from its score on your colour scale, shown from 0 to 10. Tap a sliced wedge to open it."
+            : "Legend: wedge width is importance, fill is score, the thin line is the previous check-in. Red is where to focus now, orange is worth working on too, blue is fine. Tap a sliced wedge to open it.")
     }
 
     private var width: some View {
@@ -214,8 +224,14 @@ struct LevelTrail: View {
         let path = scope.map { tree.path(to: $0) } ?? []
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Button("All areas") { onSelect(nil) }
-                    .frame(minHeight: Metrics.minTouch)
+                if path.isEmpty {
+                    Text("All areas").fontWeight(.semibold).foregroundStyle(Palette.ink)
+                        .frame(minHeight: Metrics.minTouch)
+                        .accessibilityAddTraits(.isHeader)
+                } else {
+                    Button("All areas") { onSelect(nil) }
+                        .frame(minHeight: Metrics.minTouch)
+                }
                 ForEach(Array(path.enumerated()), id: \.element.id) { index, area in
                     Text("›").foregroundStyle(Palette.mut).accessibilityHidden(true)
                     if index == path.count - 1 {

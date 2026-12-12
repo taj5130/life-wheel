@@ -11,7 +11,7 @@ enum Palette {
     static let pane = dynamic(light: 0xF4F5F9, dark: 0x171A25)
     /// Buttons, links, sliders, the tab bar.
     static var pet: Color { picked(.pet) ?? defaultPet }
-    /// Focus now: wheel fills, names and scores; negative change.
+    /// Focus now: wheel fills and focus bars; negative change.
     static var acc: Color { picked(.acc) ?? defaultAcc }
     /// Worth working on too (fills and bars only).
     static var accSoft: Color { picked(.accSoft) ?? defaultAccSoft }
@@ -31,6 +31,19 @@ enum Palette {
         case .fine: defaultFine
         }
     }
+
+    /// The colour in use for a role: your pick, or the default.
+    static func color(_ role: PaletteRole) -> Color {
+        switch role {
+        case .pet: pet
+        case .acc: acc
+        case .accSoft: accSoft
+        case .fine: fine
+        }
+    }
+
+    /// A fixed 0xRRGGBB colour, the same in light and dark mode.
+    static func color(hex: UInt32) -> Color { Color(uiColor: uiColor(hex)) }
 
     /// Your pick for a role (Data › Colours), the same in light and dark mode.
     private static func picked(_ role: PaletteRole) -> Color? {

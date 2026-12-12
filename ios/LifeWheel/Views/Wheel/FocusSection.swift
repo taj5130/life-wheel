@@ -86,7 +86,7 @@ struct FocusRowView: View {
 
     var body: some View {
         let path = tree.pathAbove(row)
-        let nameColor = row.hot ? Palette.acc : Palette.ink
+        let nameColor = Palette.ink
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -180,7 +180,7 @@ struct FocusRowView: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Palette.line)
                 Capsule()
-                    .fill(row.hot ? Palette.acc : row.warm ? Palette.accSoft : Palette.fine)
+                    .fill(WheelPainter.focusColor(priority: row.priority, hot: row.hot, warm: row.warm))
                     .frame(width: max(0, geo.size.width * CGFloat(row.priority / maxPriority)))
             }
         }
