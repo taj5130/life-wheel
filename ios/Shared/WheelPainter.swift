@@ -132,15 +132,8 @@ enum WheelPainter {
         }
     }
 
-    /// Previous check-in arcs, labels and the centre.
+    /// Labels and the centre.
     static func drawOverlay(_ context: GraphicsContext, _ l: WheelLayout, labels: Bool = true) {
-        for w in l.wedges {
-            if let p = w.previousScore {
-                context.stroke(arc(l, r: l.radius(p), a0: w.start, a1: w.end),
-                               with: .color(Palette.ink.opacity(0.4)), lineWidth: 1.5)
-            }
-        }
-
         for label in labels ? l.labels : [] {
             let x: CGFloat
             switch label.anchor {

@@ -26,6 +26,8 @@ final class AreaRecord {
     var everyDays: Int = 7
     /// `ExportArea.doneAt`, comma-separated ISO timestamps.
     var doneAtList: String = ""
+    /// `ExportArea.tasks` as JSON (`[AreaTask]`).
+    var tasksData: Data = Data()
 
     init(_ a: ExportArea) {
         uid = a.id
@@ -40,6 +42,7 @@ final class AreaRecord {
         kind = a.kind.rawValue
         everyDays = a.everyDays
         doneAtList = a.doneAt.joined(separator: ",")
+        tasksData = a.tasks.isEmpty ? Data() : ((try? JSONEncoder().encode(a.tasks)) ?? Data())
     }
 
     var record: ExportArea {
@@ -47,7 +50,8 @@ final class AreaRecord {
                    archivedAt: archivedAt, createdAt: createdAt, updatedAt: updatedAt,
                    alsoUnder: alsoUnderIds.split(separator: ",").map(String.init),
                    kind: AreaKind(rawValue: kind) ?? .score, everyDays: everyDays,
-                   doneAt: doneAtList.split(separator: ",").map(String.init))
+                   doneAt: doneAtList.split(separator: ",").map(String.init),
+                   tasks: tasksData.isEmpty ? [] : ((try? JSONDecoder().decode([AreaTask].self, from: tasksData)) ?? []))
     }
 }
 
@@ -246,6 +250,18 @@ final class LocalBackend: Backend, @unchecked Sendable {
                 let now = Records.now()
                 for r in try Self.fetchAreas(ctx) where r.uid == id {
                     r.doneAtList = doneAt.joined(separator: ",")
+                    r.updatedAt = now
+                }
+            }
+        }
+    }
+
+    func setTasks(id: String, tasks: [AreaTask]) async throws {
+        try await MainActor.run {
+            try self.transaction { ctx -> Void in
+                let now = Records.now()
+                for r in try Self.fetchAreas(ctx) where r.uid == id {
+                    r.tasksData = tasks.isEmpty ? Data() : try JSONEncoder().encode(tasks)
                     r.updatedAt = now
                 }
             }

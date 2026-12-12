@@ -17,9 +17,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.join(ROOT, "icon")
 
 # Spec section 6 colours.
-# On the navy tile the app's own blue (#126995) and red (#A10000) are too dark to read, so the
-# light icon uses their dark-mode versions; orange is the app's own.
-LIGHT = dict(bg_top="#135A80", bg_bottom="#0C4767", pet="#3F9BCB", acc="#EF5B50", warm="#EC953B", well="#FFFFFF", well_alpha=0.10, hole="#0C4767")
+# The light icon is the app's own colours on a warm cream tile.
+LIGHT = dict(bg_top="#FCF8F1", bg_bottom="#F1E8DA", pet="#126995", acc="#A10000", warm="#EC953B", well="#0C4767", well_alpha=0.08, hole="#FFFFFF")
 DARK = dict(bg_top="#1A1E2C", bg_bottom="#0B0D14", pet="#3F9BCB", acc="#EF5B50", warm="#F5AE62", well="#FFFFFF", well_alpha=0.08, hole="#10121A")
 
 # (importance, score); the red one is the low score at high importance.
@@ -170,13 +169,13 @@ def main():
     # Android: adaptive icon (vector) with its own monochrome layer for themed icons.
     res = os.path.join(ROOT, "android/app/src/main/res")
     write(os.path.join(res, "drawable/ic_launcher_foreground.xml"),
-          android_vector({"well", "pet", "warm", "hot"}, {"well": "#FFFFFF", "pet": LIGHT["pet"], "warm": LIGHT["warm"], "hot": LIGHT["acc"]}, {"well": "0.10"}))
+          android_vector({"well", "pet", "warm", "hot"}, {"well": LIGHT["well"], "pet": LIGHT["pet"], "warm": LIGHT["warm"], "hot": LIGHT["acc"]}, {"well": str(LIGHT["well_alpha"])}))
     write(os.path.join(res, "drawable/ic_launcher_monochrome.xml"),
           android_vector({"pet", "warm", "hot"}, {"pet": "#FFFFFFFF", "warm": "#FFFFFFFF", "hot": "#FFFFFFFF"}))
     write(os.path.join(res, "drawable/ic_launcher_background.xml"), """<?xml version="1.0" encoding="utf-8"?>
 <!-- Made by icon/make_icons.py; edit that, not this. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient android:angle="270" android:startColor="#135A80" android:endColor="#0C4767" />
+    <gradient android:angle="270" android:startColor="#FCF8F1" android:endColor="#F1E8DA" />
 </shape>
 """)
     write(os.path.join(res, "mipmap-anydpi-v26/ic_launcher.xml"), """<?xml version="1.0" encoding="utf-8"?>

@@ -242,6 +242,7 @@ public extension AreaTree {
 
     private func score(_ c: CheckIn?, _ a: Area, depth: Int) -> Double? {
         guard let c, depth <= maxDepth else { return nil }
+        // A practice area's score is the skill you rated; keeping up only affects its priority.
         if kidsOf(a.id).isEmpty { return inherited(c, a) }
         var w = 0.0, s = 0.0
         for k in liveKids(c, a) {
@@ -252,6 +253,12 @@ public extension AreaTree {
             }
         }
         return w != 0 ? s / w : raw(c, a)
+    }
+
+    /// How well a practice area is kept up, when `c` says (only on the wheel, not in saved check-ins).
+    func keepingUp(_ c: CheckIn?, _ a: Area) -> Double? {
+        guard a.kind == .practice else { return nil }
+        return c?.items[a.id]?.keep
     }
 
     /// Rule 7: importance-weighted mean of the top-level scores.
@@ -310,6 +317,9 @@ public struct FocusRow: Hashable, Sendable, Identifiable {
     public var hot: Bool
     /// Next in line after the hot rows: worth working on too (soft coral).
     public var warm: Bool = false
+    /// For an area with a due date: how close it is (0 to 10, see `Fading.urgency`). The
+    /// priority uses this instead of the gap below 10 when it is larger.
+    public var urgency: Double? = nil
     public var id: String { areaId }
 }
 
@@ -327,7 +337,7 @@ public extension AreaTree {
     /// by its own importance × distance from 10, wherever it sits.
     ///
     /// Hot/warm are ratio-based: when priorities cluster (scores are close together), more items light up.
-    func focus(_ c: CheckIn?, _ prev: CheckIn?, scope scopeId: String? = nil) -> [FocusRow] {
+    func focus(_ c: CheckIn?, _ prev: CheckIn?, scope scopeId: String? = nil, at now: Date = Date()) -> [FocusRow] {
         var bottom: [(area: Area, branchId: String)] = []
         func walk(_ list: [Area], _ branchId: String?, _ depth: Int) {
             for a in list {
@@ -357,15 +367,17 @@ public extension AreaTree {
             let gap = s.map { max(0, 10 - $0) } ?? 0
             var scoreChange: Double?
             if let s, let ps = score(prev, a) { scoreChange = s - ps }
+            let urgency = Fading.urgency(a, at: now)
             return FocusRow(
                 areaId: a.id,
                 branchId: b.branchId,
                 score: s,
                 importance: w,
-                priority: w * gap,
+                priority: w * max(gap, urgency ?? 0),
                 scoreChange: scoreChange,
                 importanceChange: prev != nil ? w - importance(prev, a) : 0,
-                hot: false
+                hot: false,
+                urgency: urgency
             )
         }
         rows.sort { x, y in
@@ -385,7 +397,7 @@ public extension AreaTree {
         // compared with everything else stays blue, however it ranks among its siblings.
         if scopeId != nil {
             var whole: [String: FocusRow] = [:]
-            for r in focus(c, prev, scope: nil) { whole[r.areaId] = r }
+            for r in focus(c, prev, scope: nil, at: now) { whole[r.areaId] = r }
             for i in rows.indices {
                 rows[i].hot = whole[rows[i].areaId]?.hot ?? false
                 rows[i].warm = whole[rows[i].areaId]?.warm ?? false

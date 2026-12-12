@@ -80,9 +80,9 @@ struct WheelTab: View {
         KPIHeader(checkIn: c, previous: prev)
 
         // Shown at the top level too ("All areas"), so opening an area doesn't push the wheel down.
-        LevelTrail(tree: model.tree, scope: scope) { model.wheelScope = $0 }
+        LevelTrail(tree: model.tree, route: model.wheelRoute) { model.wheelScope = $0 }
 
-        WheelView(tree: model.tree, checkIn: c, previous: prev, scope: scope) { id in
+        WheelView(tree: model.tree, checkIn: c, previous: prev, route: model.wheelRoute) { id in
             withAnimation(.easeInOut(duration: 0.2)) { model.wheelScope = id }
         }
         .frame(maxWidth: .infinity)
@@ -160,15 +160,12 @@ struct KPIHeader: View {
     }
 }
 
-/// One-line legend: "▬ Width = importance, fill = score   — Previous".
+/// Legend: "▬ Width = importance, fill = score" and the colours.
 struct WheelLegend: View {
     var body: some View {
         // One line when it fits; stacked at large text sizes.
         VStack(alignment: .leading, spacing: 6) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) { width; previous }
-                VStack(alignment: .leading, spacing: 4) { width; previous }
-            }
+            width
             if PaletteStore.shared.fill == .gradient {
                 HStack(spacing: 6) {
                     Text("Score 0")
@@ -188,8 +185,8 @@ struct WheelLegend: View {
         .foregroundStyle(Palette.mut)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(PaletteStore.shared.fill == .gradient
-            ? "Legend: wedge width is importance, fill is score, the thin line is the previous check-in. Each slice's colour comes from its score on your colour scale, shown from 0 to 10. Tap a sliced wedge to open it."
-            : "Legend: wedge width is importance, fill is score, the thin line is the previous check-in. Red is where to focus now, orange is worth working on too, blue is fine. Tap a sliced wedge to open it.")
+            ? "Legend: wedge width is importance, fill is score. Each slice's colour comes from its score on your colour scale, shown from 0 to 10. Tap a sliced wedge to open it."
+            : "Legend: wedge width is importance, fill is score. Red is where to focus now, orange is worth working on too, blue is fine. Tap a sliced wedge to open it.")
     }
 
     private var width: some View {
@@ -213,24 +210,27 @@ struct WheelLegend: View {
         }
     }
 
-    private var previous: some View {
-        HStack(spacing: 6) {
-            Rectangle()
-                .fill(Palette.ink.opacity(0.4))
-                .frame(width: 16, height: 1.5)
-            Text("Previous")
-        }
-    }
 }
 
 /// "All areas › Health & body › Sleep", each part tappable.
 struct LevelTrail: View {
-    let tree: AreaTree
-    let scope: String?
+    /// The areas from the top level down to the open one.
+    let path: [Area]
     let onSelect: (String?) -> Void
 
+    /// The open area by its own parents.
+    init(tree: AreaTree, scope: String?, onSelect: @escaping (String?) -> Void) {
+        path = scope.map { tree.path(to: $0) } ?? []
+        self.onSelect = onSelect
+    }
+
+    /// The way you came, which for a linked area may not be its own parents.
+    init(tree: AreaTree, route: [String], onSelect: @escaping (String?) -> Void) {
+        path = route.compactMap { tree.byId[$0] }
+        self.onSelect = onSelect
+    }
+
     var body: some View {
-        let path = scope.map { tree.path(to: $0) } ?? []
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 if path.isEmpty {

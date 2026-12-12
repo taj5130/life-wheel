@@ -23,10 +23,13 @@ public struct ExportArea: Hashable, Sendable {
     public var everyDays: Int
     /// ISO 8601 timestamps of each "Did it"; written when there are any.
     public var doneAt: [String]
+    /// One-off tasks; written when there are any.
+    public var tasks: [AreaTask]
 
     public init(id: String, parentId: String?, name: String, sortOrder: Int, defaultImportance: Int,
                 archivedAt: String?, createdAt: String, updatedAt: String, alsoUnder: [String] = [],
-                kind: AreaKind = .score, everyDays: Int = Int(Fading.defaultEvery), doneAt: [String] = []) {
+                kind: AreaKind = .score, everyDays: Int = Int(Fading.defaultEvery), doneAt: [String] = [],
+                tasks: [AreaTask] = []) {
         self.id = id
         self.parentId = parentId
         self.name = name
@@ -39,13 +42,14 @@ public struct ExportArea: Hashable, Sendable {
         self.kind = kind
         self.everyDays = everyDays
         self.doneAt = doneAt
+        self.tasks = tasks
     }
 
     /// The in-memory shape used for scoring.
     public var area: Area {
         Area(id: id, parentId: parentId, name: name, sortOrder: sortOrder,
              defaultImportance: defaultImportance, archived: archivedAt != nil, alsoUnder: alsoUnder,
-             kind: kind, everyDays: Double(everyDays), doneAt: doneAt.compactMap(ExportCodec.date(fromTimestamp:)).sorted())
+             kind: kind, everyDays: Double(everyDays), doneAt: doneAt.compactMap(ExportCodec.date(fromTimestamp:)).sorted(), tasks: tasks)
     }
 }
 
@@ -256,12 +260,19 @@ public enum ExportCodec {
         if !a.alsoUnder.isEmpty {
             pairs.insert(("alsoUnder", .array(a.alsoUnder.map { .string($0) })), at: 2)
         }
-        if a.kind == .fading {
+        if a.kind.isRepeating {
             pairs.append(("kind", .string(a.kind.rawValue)))
             pairs.append(("everyDays", .int(a.everyDays)))
         }
         if !a.doneAt.isEmpty {
             pairs.append(("doneAt", .array(a.doneAt.map { .string($0) })))
+        }
+        if !a.tasks.isEmpty {
+            pairs.append(("tasks", .array(a.tasks.map { t in
+                var o: [(String, Out)] = [("id", .string(t.id)), ("title", .string(t.title))]
+                if let due = t.due { o.append(("due", .string(due))) }
+                return .object(o)
+            })))
         }
         return .object(pairs)
     }
@@ -501,7 +512,8 @@ public enum ExportCodec {
                         if case let .string(t) = x, ExportCodec.date(fromTimestamp: t) != nil { return t }
                         return nil
                     }
-                }()
+                }(),
+                tasks: tasks(o["tasks"])
             ))
         }
         var checkIns: [ExportCheckIn] = []
@@ -560,6 +572,16 @@ public enum ExportCodec {
             if case let .string(p) = x, p != id, ids.contains(p), !out.contains(p) { out.append(p) }
         }
         return out
+    }
+
+    /// Lenient: tasks without an id or title are dropped, and a due date that is not a date is ignored.
+    private static func tasks(_ v: JSONValue?) -> [AreaTask] {
+        guard case let .array(list)? = v else { return [] }
+        return list.compactMap { x in
+            guard case let .object(o) = x, let id = nonEmptyString(o["id"]), let title = nonEmptyString(o["title"]) else { return nil }
+            let due = nonEmptyString(o["due"]).flatMap { CalendarDate.date(from: $0) != nil ? $0 : nil }
+            return AreaTask(id: id, title: title, due: due)
+        }
     }
 
     private static func nonEmptyString(_ v: JSONValue?) -> String? {

@@ -312,6 +312,66 @@ final class FadingTests: XCTestCase {
         XCTAssertEqual(year.items["s"]!.score!, 16.0 / 3, accuracy: 1e-9)
     }
 
+    func testPracticeKeepsTheRatedSkillAndFadesKeepingUp() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var piano = Area(id: "p", parentId: nil, name: "Piano", sortOrder: 0, defaultImportance: 3, kind: .practice,
+                         everyDays: 7, doneAt: [now.addingTimeInterval(-10.5 * day)])
+        let checkIn = CheckIn(id: "c", date: "2026-12-10", createdAt: "2026-12-10",
+                              items: ["p": CheckInItem(score: 4, importance: 3)])
+        var tree = AreaTree([piano])
+        // The wheel shows the skill as rated; keeping up is overdue and fading.
+        let right = try XCTUnwrap(tree.framed(.now, checkIns: [checkIn], today: "2026-12-11", at: now))
+        XCTAssertEqual(tree.score(right, piano), 4)
+        XCTAssertEqual(tree.keepingUp(right, piano)!, 7.5, accuracy: 1e-9)
+        XCTAssertNil(tree.keepingUp(checkIn, piano)) // never saved into check-ins
+        // Practising puts keeping up back at 10 and leaves the skill alone.
+        piano.doneAt.append(now)
+        tree = AreaTree([piano])
+        let after = try XCTUnwrap(tree.framed(.now, checkIns: [checkIn], today: "2026-12-11", at: now))
+        XCTAssertEqual(tree.keepingUp(after, piano), 10)
+        XCTAssertEqual(tree.score(after, piano), 4)
+        // A new check-in asks for the skill again rather than filling in keeping up.
+        let draft = CheckInDraft.new(tree: tree, base: checkIn, date: "2026-12-12", now: now)
+        XCTAssertEqual(draft.scores["p"], 4)
+    }
+
+    func testUrgencyClimbsSteeplyToTheTopOnTheDueDate() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func piano(doneDaysAgo d: Double) -> Area {
+            Area(id: "p", parentId: nil, name: "Piano", sortOrder: 1, defaultImportance: 3, kind: .practice,
+                 everyDays: 10, doneAt: [now.addingTimeInterval(-d * day)])
+        }
+        // The curve: nothing just after, little halfway, steep near the end, 10 on the day and after.
+        XCTAssertEqual(Fading.urgency(piano(doneDaysAgo: 0), at: now)!, 0, accuracy: 1e-9)
+        let half = try XCTUnwrap(Fading.urgency(piano(doneDaysAgo: 5), at: now))
+        let eight = try XCTUnwrap(Fading.urgency(piano(doneDaysAgo: 8), at: now))
+        let nine = try XCTUnwrap(Fading.urgency(piano(doneDaysAgo: 9), at: now))
+        XCTAssertLessThan(half, 2)
+        let first = try XCTUnwrap(Fading.urgency(piano(doneDaysAgo: 1), at: now))
+        // Each day climbs more than the one before: the last day more than the one before it, far more than the first.
+        XCTAssertGreaterThan(10 - nine, nine - eight)
+        XCTAssertGreaterThan(nine - eight, 5 * first)
+        XCTAssertEqual(Fading.urgency(piano(doneDaysAgo: 10), at: now), 10)
+        XCTAssertEqual(Fading.urgency(piano(doneDaysAgo: 15), at: now), 10)
+        XCTAssertNil(Fading.urgency(Area(id: "s", parentId: nil, name: "Sleep", sortOrder: 0, defaultImportance: 3), at: now))
+
+        // In the focus list: a well-kept skill sits below a poor score until it comes due, then tops it.
+        let checkIn = CheckIn(id: "c", date: "2026-12-10", createdAt: "2026-12-10", items: [
+            "s": CheckInItem(score: 5, importance: 3), "p": CheckInItem(score: 8, importance: 3),
+        ])
+        func ranking(doneDaysAgo d: Double) -> [FocusRow] {
+            AreaTree([Area(id: "s", parentId: nil, name: "Sleep", sortOrder: 0, defaultImportance: 3), piano(doneDaysAgo: d)])
+                .focus(checkIn, nil, at: now)
+        }
+        let early = ranking(doneDaysAgo: 2)
+        XCTAssertEqual(early.map(\.areaId), ["s", "p"])
+        XCTAssertEqual(early[1].priority, 6, accuracy: 1e-9) // the skill's gap wins while urgency is low
+        let due = ranking(doneDaysAgo: 10)
+        XCTAssertEqual(due.map(\.areaId), ["p", "s"])
+        XCTAssertEqual(due[0].priority, 30) // importance × 10: as high as this importance goes
+        XCTAssertTrue(due[0].hot)
+    }
+
     func testFadingAreaRoundTripsAndStartsDrafts() throws {
         let t = "2026-12-01T09:00:00.000Z"
         let rec = ExportArea(id: "d", parentId: nil, name: "Dusting", sortOrder: 0, defaultImportance: 3, archivedAt: nil,

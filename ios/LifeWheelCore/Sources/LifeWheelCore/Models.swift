@@ -19,10 +19,12 @@ public struct Area: Identifiable, Hashable, Codable, Sendable {
     public var everyDays: Double
     /// For a fading area: when you did it.
     public var doneAt: [Date]
+    /// One-off tasks under it (see `AreaTask`).
+    public var tasks: [AreaTask]
 
     public init(id: String, parentId: String?, name: String, sortOrder: Int, defaultImportance: Int,
                 archived: Bool = false, alsoUnder: [String] = [], kind: AreaKind = .score,
-                everyDays: Double = Fading.defaultEvery, doneAt: [Date] = []) {
+                everyDays: Double = Fading.defaultEvery, doneAt: [Date] = [], tasks: [AreaTask] = []) {
         self.id = id
         self.parentId = parentId
         self.name = name
@@ -33,10 +35,11 @@ public struct Area: Identifiable, Hashable, Codable, Sendable {
         self.kind = kind
         self.everyDays = everyDays
         self.doneAt = doneAt
+        self.tasks = tasks
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, parentId, name, sortOrder, defaultImportance, archived, alsoUnder, kind, everyDays, doneAt
+        case id, parentId, name, sortOrder, defaultImportance, archived, alsoUnder, kind, everyDays, doneAt, tasks
     }
 
     /// Lenient about `alsoUnder`, which older snapshots (the widget's) do not have.
@@ -52,6 +55,7 @@ public struct Area: Identifiable, Hashable, Codable, Sendable {
         kind = (try? c.decodeIfPresent(AreaKind.self, forKey: .kind)) ?? .score
         everyDays = try c.decodeIfPresent(Double.self, forKey: .everyDays) ?? Fading.defaultEvery
         doneAt = try c.decodeIfPresent([Date].self, forKey: .doneAt) ?? []
+        tasks = (try? c.decodeIfPresent([AreaTask].self, forKey: .tasks)) ?? []
     }
 }
 
@@ -63,11 +67,15 @@ public struct CheckInItem: Hashable, Codable, Sendable {
     public var importance: Int
     /// Only for top-level areas.
     public var note: String?
+    /// For a practice area shown on the wheel: how well it is being kept up (0 to 10), worked out
+    /// from when it was practised. Never saved; `score` stays the skill you rated.
+    public var keep: Double?
 
-    public init(score: Double?, importance: Int, note: String? = nil) {
+    public init(score: Double?, importance: Int, note: String? = nil, keep: Double? = nil) {
         self.score = score
         self.importance = importance
         self.note = note
+        self.keep = keep
     }
 }
 

@@ -7,6 +7,14 @@ public enum AreaKind: String, Codable, Sendable, CaseIterable {
     /// Something you do now and then (dusting, a haircut) that is at its best right after and
     /// wears off: "Did it" sets it to 10, and it fades to 0 over `Area.everyDays`.
     case fading
+    /// Something you practise (an instrument, a language): you rate how good you are in each
+    /// check-in, as for `score`, and it also has a "keeping up" value that works like `fading`:
+    /// 10 when you practise, fading once it is overdue. Its score is the skill; keeping up shows
+    /// beside it and, through `Fading.urgency`, pushes it up the focus list as it comes due.
+    case practice
+
+    /// Has "Did it", a period and a due date.
+    public var isRepeating: Bool { self != .score }
 }
 
 /// How a fading area stands at a moment and over a stretch of time.
@@ -49,6 +57,19 @@ public enum Fading {
             if let last { sum += value(daysSince: t.timeIntervalSince(last) / 86_400, every: area.everyDays) }
         }
         return sum / Double(steps + 1)
+    }
+
+    /// How pressing it is to do again, 0 to 10, for the focus list: 0 just after doing it, rising
+    /// slowly and then steeply to 10 on the due date (and 10 while overdue). Unlike `now`, which
+    /// stays at 10 until it is due, this says it is coming up. Nil if never done.
+    public static func urgency(_ area: Area, at date: Date = Date()) -> Double? {
+        guard area.kind.isRepeating, area.everyDays > 0,
+              let last = area.doneAt.filter({ $0 <= date }).max() else { return nil }
+        let x = date.timeIntervalSince(last) / 86_400 / area.everyDays
+        if x >= 1 { return 10 }
+        // Doubles each fifth of the way: about 1.5 halfway, 5 at 80%, 7 at 90%, 10 when due.
+        let k = 5.0
+        return 10 * (pow(2, k * max(0, x)) - 1) / (pow(2, k) - 1)
     }
 
     /// When it is next due (it starts to fade after this); nil if never done.
@@ -96,6 +117,17 @@ public extension AreaTree {
         var any = latest != nil
         for a in areas where !hasKids(a.id) {
             var value: Double?
+            if a.kind == .practice {
+                // Skill as rated (averaged over the window), keeping up from when it was practised.
+                var item = items[a.id] ?? CheckInItem(score: nil, importance: ownImportance(latest, a))
+                if !window.isEmpty {
+                    let scores = window.compactMap { inherited($0, a) }
+                    if !scores.isEmpty { item.score = scores.reduce(0, +) / Double(scores.count) }
+                }
+                item.keep = frame.days.map { Fading.average(a, overDays: Double($0), at: date) } ?? Fading.now(a, at: date)
+                if item.score != nil || item.keep != nil { any = true; items[a.id] = item }
+                continue
+            }
             if a.kind == .fading {
                 value = frame.days.map { Fading.average(a, overDays: Double($0), at: date) } ?? Fading.now(a, at: date)
             }

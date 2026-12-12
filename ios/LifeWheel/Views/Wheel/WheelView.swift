@@ -10,29 +10,40 @@ struct WheelView: View {
     let tree: AreaTree
     let checkIn: CheckIn?
     let previous: CheckIn?
-    let scope: String?
+    /// The way down to the level shown, top level first (empty = all areas).
+    let route: [String]
     var onDrill: ((String?) -> Void)?
     /// False draws the wheel alone, filling the frame (the colour preview in Data).
     var showLabels = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var grown = false
-    /// The scope the wheel last came to rest on; differs from `scope` while it moves.
-    @State private var settled: String?
+    /// The route the wheel last came to rest on; differs from `route` while it moves.
+    @State private var settled: [String]
     /// Animated towards `base + 1` during a move; the move's progress is `tick - base`.
     @State private var tick: Double = 0
     @State private var base: Double = 0
 
-    init(tree: AreaTree, checkIn: CheckIn?, previous: CheckIn?, scope: String?,
+    init(tree: AreaTree, checkIn: CheckIn?, previous: CheckIn?, route: [String],
          showLabels: Bool = true, onDrill: ((String?) -> Void)? = nil) {
         self.tree = tree
         self.checkIn = checkIn
         self.previous = previous
-        self.scope = scope
+        self.route = route
         self.showLabels = showLabels
         self.onDrill = onDrill
-        _settled = State(initialValue: scope)
+        _settled = State(initialValue: route)
     }
+
+    /// One level, reached by its own parents.
+    init(tree: AreaTree, checkIn: CheckIn?, previous: CheckIn?, scope: String?,
+         showLabels: Bool = true, onDrill: ((String?) -> Void)? = nil) {
+        self.init(tree: tree, checkIn: checkIn, previous: previous,
+                  route: scope.map { tree.path(to: $0).map(\.id) } ?? [],
+                  showLabels: showLabels, onDrill: onDrill)
+    }
+
+    private var scope: String? { route.last }
 
     var body: some View {
         // Read here so picking a colour or fill in Data › Colours redraws the Canvas layers below.
@@ -42,7 +53,7 @@ struct WheelView: View {
             let _ = (picks, fill)
             let layout = layout(scope, geo.size)
             Group {
-                if settled != scope, let morph = morph(from: settled, to: scope, size: geo.size) {
+                if settled != route, let morph = morph(from: settled, to: route, size: geo.size) {
                     WheelMorph(morph: morph, tick: tick, base: base, showLabels: showLabels)
                 } else {
                     still(layout)
@@ -74,7 +85,7 @@ struct WheelView: View {
                 withAnimation(.easeOut(duration: 0.7)) { grown = true }
             }
         }
-        .onChange(of: scope) { old, new in
+        .onChange(of: route) { old, new in
             // A move that is cut short restarts from where it was heading.
             settled = old
             base = tick
@@ -85,7 +96,7 @@ struct WheelView: View {
             withAnimation(.timingCurve(0.45, 0, 0.2, 1, duration: 0.6)) {
                 tick = base + 1
             } completion: {
-                guard scope == new else { return }
+                guard route == new else { return }
                 settled = new
                 base = tick
             }
@@ -131,9 +142,9 @@ struct WheelView: View {
         }
     }
 
-    /// The level above the open one: its parent area, or nil for all areas.
+    /// The level above the open one, the way you came: an area, or nil for all areas.
     private var parent: String? {
-        scope.flatMap { tree.byId[$0]?.parentId }
+        route.dropLast().last
     }
 
     /// "Back to Health & body" / "Back to all areas"; nil at the top level.
@@ -144,31 +155,21 @@ struct WheelView: View {
 
     /// The two levels of a move and how they fit together: `inner` is a level inside one wedge (or
     /// sub-area) of `outer`. Nil when neither level holds the other.
-    private func morph(from: String?, to: String?, size: CGSize) -> WheelMorph.Morph? {
-        let zoomingIn: Bool
-        let innerId: String
-        if let to, isAncestor(from, of: to) {
-            zoomingIn = true
-            innerId = to
-        } else if let from, isAncestor(to, of: from) {
-            zoomingIn = false
-            innerId = from
-        } else {
-            return nil
-        }
-        let outer = layout(zoomingIn ? from : to, size)
+    private func morph(from: [String], to: [String], size: CGSize) -> WheelMorph.Morph? {
+        let zoomingIn = to.count > from.count
+        let (short, long) = zoomingIn ? (from, to) : (to, from)
+        guard long.count > short.count, long.starts(with: short), let innerId = long.last else { return nil }
+        // The wedge of the outer level the move goes through. A linked area's leaves can sit in
+        // more than one wedge; only this one's open out.
+        let via = long[short.count]
+        let outer = layout(short.last, size)
         let inner = layout(innerId, size)
         // The leaves under the inner level are slices of both wheels: that is what morphs.
         let innerLeaves = Set(inner.wedges.flatMap(\.slices).map(\.leafId))
         guard !innerLeaves.isEmpty,
-              outer.wedges.flatMap(\.slices).contains(where: { innerLeaves.contains($0.leafId) }) else { return nil }
-        return WheelMorph.Morph(outer: outer, inner: inner, innerLeaves: innerLeaves, zoomingIn: zoomingIn)
-    }
-
-    /// `a` is above `b` in the tree (nil, the top level, is above everything).
-    private func isAncestor(_ a: String?, of b: String) -> Bool {
-        guard let a else { return true }
-        return a != b && tree.path(to: b).contains { $0.id == a }
+              let wedge = outer.wedges.first(where: { $0.areaId == via }),
+              wedge.slices.contains(where: { innerLeaves.contains($0.leafId) }) else { return nil }
+        return WheelMorph.Morph(outer: outer, inner: inner, innerLeaves: innerLeaves, via: via, zoomingIn: zoomingIn)
     }
 
     private func accessibilitySummary(_ layout: WheelLayout) -> String {
@@ -195,6 +196,8 @@ private struct WheelMorph: View, Animatable {
         let outer: WheelLayout
         let inner: WheelLayout
         let innerLeaves: Set<String>
+        /// The outer wedge that opens out (or folds back into).
+        let via: String
         let zoomingIn: Bool
     }
 
@@ -224,7 +227,8 @@ private struct WheelMorph: View, Animatable {
         func lerp(_ a: Double, _ b: Double) -> Double { a + (b - a) * p }
 
         let outerSlices = o.wedges.flatMap(\.slices)
-        let moving = outerSlices.filter { morph.innerLeaves.contains($0.leafId) }
+        let viaSlices = o.wedges.first { $0.areaId == morph.via }?.slices ?? []
+        let moving = viaSlices.filter { morph.innerLeaves.contains($0.leafId) }
         var innerById: [String: WheelLayout.Slice] = [:]
         for s in i.wedges.flatMap(\.slices) { innerById[s.leafId] = s }
 
@@ -272,7 +276,7 @@ private struct WheelMorph: View, Animatable {
         // Slices.
         var drawn: [(WheelLayout.Slice, Double, Double)] = []
         for s in outerSlices where (s.score ?? 0) > 0 && s.end > s.start {
-            if let t = innerById[s.leafId], morph.innerLeaves.contains(s.leafId) {
+            if let t = innerById[s.leafId], moving.contains(s) {
                 drawn.append((s, lerp(s.start, t.start + turn), lerp(s.end, t.end + turn)))
             } else if outside(s.start, s.end) {
                 let a0 = squeeze(s.start), a1 = squeeze(s.end)

@@ -35,8 +35,25 @@ final class AppModel {
     private(set) var storeProblem: String? = nil
 
     var tab: AppTab = .wheel
-    /// The level shown on the Wheel tab (nil = all areas).
-    var wheelScope: String? = nil
+    /// The way down to the level shown on the Wheel tab, top level first (empty = all areas).
+    /// A linked area can be reached through more than one parent, so the route is kept, not just
+    /// the area: going back up returns the way you came.
+    var wheelRoute: [String] = []
+    /// The level shown on the Wheel tab (nil = all areas). Setting it goes back along the route when
+    /// the area is on it, one step in when it is under the open level, or else by its own parents.
+    var wheelScope: String? {
+        get { wheelRoute.last }
+        set {
+            guard let id = newValue else { wheelRoute = []; return }
+            if let i = wheelRoute.firstIndex(of: id) {
+                wheelRoute = Array(wheelRoute.prefix(through: i))
+            } else if tree.level(wheelRoute.last).contains(where: { $0.id == id }) {
+                wheelRoute.append(id)
+            } else {
+                wheelRoute = tree.path(to: id).map(\.id)
+            }
+        }
+    }
     /// The level shown in History › Trends.
     var trendsScope: String? = nil
     /// A past check-in shown on the wheel (from History), or nil for the latest.
@@ -83,7 +100,7 @@ final class AppModel {
         checkIns = []
         tree = AreaTree([])
         hasLoaded = false
-        wheelScope = nil
+        wheelRoute = []
         trendsScope = nil
         viewingId = nil
         draft = nil
@@ -115,7 +132,7 @@ final class AppModel {
         checkIns = CheckInOrder.sorted(data.checkIns)
         tree = AreaTree(data.areas)
         hasLoaded = true
-        wheelScope = validScope(wheelScope)
+        wheelRoute = validRoute(wheelRoute)
         trendsScope = validScope(trendsScope)
         if let v = viewingId, !checkIns.contains(where: { $0.id == v }) { viewingId = nil }
         if let e = draft?.editingId, !checkIns.contains(where: { $0.id == e }) {
@@ -138,6 +155,18 @@ final class AppModel {
             checkInCount: checkIns.count
         )
         if snapshot.write() { WidgetCenter.shared.reloadAllTimelines() }
+    }
+
+    /// As much of `route` as still leads somewhere: each step under the one before, ending on an
+    /// area that has sub-areas.
+    private func validRoute(_ route: [String]) -> [String] {
+        var out: [String] = []
+        for id in route {
+            guard tree.level(out.last).contains(where: { $0.id == id }) else { break }
+            out.append(id)
+        }
+        while let last = out.last, !tree.hasKids(last) { out.removeLast() }
+        return out
     }
 
     /// The nearest level at or above `scope` that still exists and has sub-areas.
@@ -418,11 +447,54 @@ final class AppModel {
         do {
             try await backend.setDoneAt(id: area.id, doneAt: before + [Records.now()])
             await reload()
-            showToast("\(area.name) is at 10") { [weak self] in
+            showToast(area.kind == .practice ? "Practised \(area.name): keeping up is at 10" : "\(area.name) is at 10") { [weak self] in
                 Task {
                     try? await self?.backend.setDoneAt(id: area.id, doneAt: before)
                     await self?.reload()
                 }
+            }
+        } catch {
+            showToast("Could not save that.")
+        }
+    }
+
+    // MARK: Tasks
+
+    /// Ranked tasks for the focus list at the wheel's level.
+    func taskRows(_ checkIn: CheckIn?, scope: String?) -> [TaskRow] {
+        tree.taskRows(checkIn, scope: scope, today: CalendarDate.today())
+    }
+
+    private func saveTasks(_ area: Area, _ tasks: [AreaTask]) async throws {
+        try await backend.setTasks(id: area.id, tasks: tasks)
+        await reload()
+    }
+
+    func addTask(to area: Area, title: String, due: String?) async {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        let current = tree.byId[area.id]?.tasks ?? area.tasks
+        do {
+            try await saveTasks(area, current + [AreaTask(id: Records.newId(), title: title, due: due)])
+        } catch {
+            showToast("Could not save that task.")
+        }
+    }
+
+    func updateTask(_ task: AreaTask, in area: Area) async {
+        var list = tree.byId[area.id]?.tasks ?? area.tasks
+        guard let i = list.firstIndex(where: { $0.id == task.id }) else { return }
+        list[i] = task
+        do { try await saveTasks(area, list) } catch { showToast("Could not save that change.") }
+    }
+
+    /// Ticks a one-off task off: it is gone, with undo.
+    func completeTask(_ task: AreaTask, in area: Area) async {
+        let before = tree.byId[area.id]?.tasks ?? area.tasks
+        do {
+            try await saveTasks(area, before.filter { $0.id != task.id })
+            showToast("Done: \(task.title)") { [weak self] in
+                Task { try? await self?.saveTasks(area, before) }
             }
         } catch {
             showToast("Could not save that.")

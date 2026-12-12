@@ -96,6 +96,16 @@ final class DemoBackend: Backend, @unchecked Sendable {
         }
     }
 
+    func setTasks(id: String, tasks: [AreaTask]) async throws {
+        let now = Records.now()
+        locked {
+            if let i = self.areas.firstIndex(where: { $0.id == id }) {
+                self.areas[i].tasks = tasks
+                self.areas[i].updatedAt = now
+            }
+        }
+    }
+
     func setDoneAt(id: String, doneAt: [String]) async throws {
         let now = Records.now()
         locked {

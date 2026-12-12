@@ -17,11 +17,31 @@ struct FocusSection: View {
     let scope: String?
     let onDrill: (String) -> Void
 
+    @Environment(AppModel.self) private var model
     @State private var expanded: Set<String> = []
+    @AppStorage("focusFilter") private var filter: FocusFilter = .all
 
     var body: some View {
-        let rows = tree.focus(checkIn, previous, scope: scope)
-        let maxPriority = max(rows.map(\.priority).max() ?? 0, 0.0001)
+        let allRows = tree.focus(checkIn, previous, scope: scope)
+        let tasks = model.taskRows(checkIn, scope: scope)
+        // Repeating things to do are the fading areas; practice areas stay with the areas.
+        let hasTaskish = !tasks.isEmpty || allRows.contains { tree.byId[$0.areaId]?.kind == .fading }
+        let shown = hasTaskish ? filter : .all
+        let rows = allRows.filter { r in
+            switch shown {
+            case .all: true
+            case .areas: tree.byId[r.areaId]?.kind != .fading
+            case .tasks: tree.byId[r.areaId]?.kind == .fading
+            }
+        }
+        let items: [FocusItem] = (rows.map(FocusItem.area) + (shown == .areas ? [] : tasks.map(FocusItem.task)))
+            .enumerated()
+            .sorted { l, r in
+                // Stable: areas keep the focus order among equals, tasks follow.
+                l.element.priority != r.element.priority ? l.element.priority > r.element.priority : l.offset < r.offset
+            }
+            .map(\.element)
+        let maxPriority = max(items.map(\.priority).max() ?? 0, 0.0001)
 
         VStack(alignment: .leading, spacing: 10) {
             Text(scope.flatMap { tree.byId[$0]?.name }.map { "Where to focus in \($0)" } ?? "Where to focus")
@@ -32,18 +52,40 @@ struct FocusSection: View {
                 .font(Typo.body)
                 .foregroundStyle(Palette.ink)
 
-            if rows.isEmpty {
-                Text("Nothing to rank yet.").font(Typo.body).foregroundStyle(Palette.mut)
+            if hasTaskish {
+                Picker("Show", selection: $filter) {
+                    ForEach(FocusFilter.allCases) { f in Text(f.title).tag(f) }
+                }
+                .pickerStyle(.segmented)
             }
-            ForEach(rows) { row in
-                if let area = tree.byId[row.areaId] {
-                    Divider().overlay(Palette.line)
-                    FocusRowView(
-                        tree: tree, checkIn: checkIn, area: area, row: row, maxPriority: maxPriority,
-                        isExpanded: expanded.contains(row.areaId),
-                        onToggle: { toggle(row.areaId) },
-                        onDrill: onDrill
-                    )
+
+            if items.isEmpty {
+                Text(shown == .tasks ? "No tasks here. Add one from an area's ⋯ menu." : "Nothing to rank yet.")
+                    .font(Typo.body).foregroundStyle(Palette.mut)
+            }
+            ForEach(items) { item in
+                switch item {
+                case let .area(row):
+                    if let area = tree.byId[row.areaId] {
+                        Divider().overlay(Palette.line)
+                        FocusRowView(
+                            tree: tree, checkIn: checkIn, area: area, row: row, maxPriority: maxPriority,
+                            isExpanded: expanded.contains(row.areaId),
+                            onToggle: { toggle(row.areaId) },
+                            onDrill: onDrill
+                        )
+                    }
+                case let .task(row):
+                    if let area = tree.byId[row.areaId] {
+                        Divider().overlay(Palette.line)
+                        TaskRowView(
+                            tree: tree, area: area, row: row, maxPriority: maxPriority,
+                            isExpanded: expanded.contains(row.id),
+                            onToggle: { toggle(row.id) },
+                            onComplete: { Task { await model.completeTask(row.task, in: area) } },
+                            onDrill: onDrill
+                        )
+                    }
                 }
             }
         }
@@ -69,6 +111,144 @@ struct FocusSection: View {
         }
         s += AttributedString(".")
         return s
+    }
+}
+
+/// Which rows the focus list shows. Tasks are one-off tasks plus fading areas (the repeating ones).
+enum FocusFilter: String, CaseIterable, Identifiable {
+    case all, areas, tasks
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .areas: "Areas"
+        case .tasks: "Tasks"
+        }
+    }
+}
+
+/// An area row or a task row, ranked together.
+enum FocusItem: Identifiable {
+    case area(FocusRow)
+    case task(TaskRow)
+
+    var id: String {
+        switch self {
+        case let .area(r): "area-" + r.id
+        case let .task(r): "task-" + r.id
+        }
+    }
+
+    var priority: Double {
+        switch self {
+        case let .area(r): r.priority
+        case let .task(r): r.priority
+        }
+    }
+}
+
+/// A one-off task in the focus list: a tick, the area path (drills in), the title, when it is due
+/// and a bar. Tapping it shows how it is ranked.
+struct TaskRowView: View {
+    let tree: AreaTree
+    let area: Area
+    let row: TaskRow
+    let maxPriority: Double
+    let isExpanded: Bool
+    let onToggle: () -> Void
+    let onComplete: () -> Void
+    let onDrill: (String) -> Void
+
+    var body: some View {
+        let path = tree.path(to: row.areaId).map(\.name)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Button(action: onComplete) {
+                    Image(systemName: "circle")
+                        .font(Typo.body.weight(.semibold))
+                        .foregroundStyle(Palette.mut)
+                        .frame(minWidth: Metrics.minTouch, minHeight: Metrics.minTouch, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Tick off \(row.task.title)")
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Button {
+                        onDrill(row.branchId)
+                    } label: {
+                        Text("\(path.joined(separator: " › ")) ›")
+                            .font(Typo.small)
+                            .foregroundStyle(Palette.mut)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("In \(path.joined(separator: ", "))")
+                    Text(row.task.title)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Palette.ink)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 8)
+                Button(action: onToggle) {
+                    HStack(spacing: 6) {
+                        Text(dueText)
+                            .font(Typo.small)
+                            .foregroundStyle((row.urgency ?? 0) >= 10 ? Palette.acc : Palette.mut)
+                        Image(systemName: "chevron.down")
+                            .imageScale(.small)
+                            .foregroundStyle(Palette.mut)
+                            .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                    }
+                    .frame(minHeight: Metrics.minTouch)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(row.task.title), \(dueText)")
+                .accessibilityHint("Shows how it is ranked")
+            }
+            .font(Typo.body)
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Palette.line)
+                    Capsule()
+                        .fill(WheelPainter.focusColor(priority: row.priority, hot: false, warm: (row.urgency ?? 0) >= 10))
+                        .frame(width: max(0, geo.size.width * CGFloat(row.priority / maxPriority)))
+                }
+            }
+            .frame(height: 6)
+            .accessibilityHidden(true)
+
+            if isExpanded {
+                Text(formula).font(Typo.small).foregroundStyle(Palette.mut)
+            }
+        }
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onToggle)
+        .opacity(row.importance == 0 ? 0.5 : 1)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var dueText: String {
+        guard let due = row.task.due, let days = CalendarDate.daysBetween(CalendarDate.today(), due) else { return "No due date" }
+        switch days {
+        case ..<(-1): return "\(-days) days overdue"
+        case -1: return "Due yesterday"
+        case 0: return "Due today"
+        case 1: return "Due tomorrow"
+        default: return "Due in \(days) days"
+        }
+    }
+
+    private var formula: String {
+        if row.importance == 0 { return "\(area.name) has importance 0: not counted right now" }
+        if let u = row.urgency, u > row.gap {
+            return "\(area.name)'s importance \(Format.importance(row.importance)) × due soon \(Format.score(u)) = \(Format.score(row.priority))"
+        }
+        return "Ranked with \(area.name): importance \(Format.importance(row.importance)) × (10 − \(Format.score(10 - row.gap))) = \(Format.score(row.priority))"
+            + (row.task.due == nil ? "" : ". It climbs as the due date gets close.")
     }
 }
 
@@ -131,7 +311,10 @@ struct FocusRowView: View {
             bar
                 .accessibilityHidden(true)
 
-            if area.kind == .fading {
+            if area.kind == .practice {
+                PracticeLine(skill: tree.inherited(checkIn, area), keep: tree.keepingUp(checkIn, area))
+            }
+            if area.kind.isRepeating {
                 FadingLine(area: area)
             }
 
@@ -164,6 +347,10 @@ struct FocusRowView: View {
 
     private var formula: String {
         if row.importance == 0 { return "Importance 0: not counted right now" }
+        let gap = max(0, 10 - (row.score ?? 10))
+        if let u = row.urgency, u > gap {
+            return "Importance \(Format.importance(row.importance)) × due soon \(Format.score(u)) = \(Format.score(row.priority)). It climbs faster the closer it gets to due, and is at its highest on the day."
+        }
         return "Importance \(Format.importance(row.importance)) × (10 − \(Format.score(row.score))) = \(Format.score(row.priority))"
     }
 

@@ -37,6 +37,8 @@ protocol Backend: AnyObject, Sendable {
     func setKind(id: String, kind: AreaKind, everyDays: Int) async throws
     /// The times "Did it" was tapped for a fading area (ISO 8601).
     func setDoneAt(id: String, doneAt: [String]) async throws
+    /// The area's one-off tasks, replaced as a whole.
+    func setTasks(id: String, tasks: [AreaTask]) async throws
     /// Moves an area (with everything under it) to another parent, or to the top level (nil).
     func setParent(id: String, parentId: String?) async throws
     /// The other areas an area also shows under (`Area.alsoUnder`).

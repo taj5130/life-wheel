@@ -141,7 +141,8 @@ public struct WheelLayout: Sendable {
                 let label = l.area.id == area.id
                     ? area.name
                     : ([area.name] + tree.pathNames(from: area.id, to: l.area.id)).joined(separator: " › ")
-                slices.append(Slice(leafId: l.area.id, label: label, start: start, end: end, score: tree.score(c, l.area), hot: hotLeaves.contains(l.area.id), warm: warmLeaves.contains(l.area.id)))
+                let hot = hotLeaves.contains(l.area.id), warm = warmLeaves.contains(l.area.id)
+                slices.append(Slice(leafId: l.area.id, label: label, start: start, end: end, score: tree.score(c, l.area), hot: hot, warm: warm))
                 b += sub
             }
             let hot = hotWedges.contains(area.id)

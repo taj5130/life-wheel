@@ -113,12 +113,6 @@ struct WheelGlyph: View {
                     ctx.translateBy(x: -l.cx, y: -l.cy)
                     WheelPainter.drawBase(ctx, l)
                     WheelPainter.drawWedges(ctx, l)
-                    for w in l.wedges {
-                        if let p = w.previousScore {
-                            ctx.stroke(WheelPainter.arc(l, r: l.radius(p), a0: w.start, a1: w.end),
-                                       with: .color(Palette.ink.opacity(0.35)), lineWidth: 1.2 / scale)
-                        }
-                    }
                 }
                 Circle()
                     .fill(Palette.bg)

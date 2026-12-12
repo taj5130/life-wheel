@@ -40,6 +40,30 @@ struct FadingLine: View {
     }
 }
 
+/// On a practice area's row: the two halves of its score.
+struct PracticeLine: View {
+    let skill: Double?
+    let keep: Double?
+
+    var body: some View {
+        HStack(spacing: 14) {
+            part("Skill", skill)
+            part("Keeping up", keep)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func part(_ title: String, _ v: Double?) -> some View {
+        HStack(spacing: 6) {
+            Text(title).font(Typo.small).foregroundStyle(Palette.mut)
+            Text(v.map { Format.score($0) } ?? "–")
+                .font(Typo.small.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Palette.ink)
+            FadingBar(value: v).frame(width: 44)
+        }
+    }
+}
+
 /// "Due Tuesday 15 Dec", "Due today", "3 days overdue".
 private func dueText(_ due: Date) -> String {
     let cal = Calendar.current
@@ -98,10 +122,14 @@ struct FadingDetail: View {
 
     private func content(_ area: Area) -> some View {
         let now = Fading.now(area)
+        let keeping = area.kind == .practice
         let month = Fading.average(area, overDays: 30)
         let year = Fading.average(area, overDays: 365)
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if keeping {
+                    Text("Keeping up").font(Typo.section).foregroundStyle(Palette.ink)
+                }
                 HStack(spacing: 10) {
                     tile("Right now", now)
                     tile("Last month", month)
@@ -110,10 +138,10 @@ struct FadingDetail: View {
 
                 Card {
                     HStack {
-                        Text("Do it every").font(Typo.body).foregroundStyle(Palette.ink)
+                        Text(area.kind == .practice ? "Practise every" : "Do it every").font(Typo.body).foregroundStyle(Palette.ink)
                         Spacer()
                         Picker("Do it every", selection: Binding(get: { FadingLength.nearest(area.everyDays) },
-                                                                  set: { d in Task { await model.setKind(area, .fading, everyDays: d) } })) {
+                                                                  set: { d in Task { await model.setKind(area, area.kind, everyDays: d) } })) {
                             ForEach(FadingLength.choices, id: \.self) { d in Text(FadingLength.title(Double(d))).tag(d) }
                         }
                         .pickerStyle(.menu)
@@ -123,7 +151,9 @@ struct FadingDetail: View {
                             .font(Typo.body.weight(.medium))
                             .foregroundStyle(due < Date() ? Palette.acc : Palette.ink)
                     }
-                    Text("Done that often, it stays at 10. Once it's overdue it fades, and it's at 0 when it's a whole period late.")
+                    Text(area.kind == .practice
+                         ? "This is how well you're keeping up, not how good you are: rate that in check-ins, and it's what the wheel shows. Practised that often, it stays at 10. Once it's overdue it fades, and it's at 0 when it's a whole period late."
+                         : "Done that often, it stays at 10. Once it's overdue it fades, and it's at 0 when it's a whole period late.")
                         .font(Typo.small)
                         .foregroundStyle(Palette.mut)
                 }
