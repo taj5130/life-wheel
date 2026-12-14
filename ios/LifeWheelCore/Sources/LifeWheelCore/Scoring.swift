@@ -449,3 +449,20 @@ public extension AreaTree {
         return out
     }
 }
+
+public extension AreaTree {
+    /// The tree with only the bottom-level areas that pass `keep`, and the areas above them: an
+    /// area left with no sub-areas goes too. Scores and wedge widths then come from what is left.
+    func keeping(_ keep: (Area) -> Bool) -> AreaTree {
+        var known: [String: Bool] = [:]
+        func survives(_ a: Area, _ depth: Int) -> Bool {
+            if let k = known[a.id] { return k }
+            known[a.id] = false
+            let kids = depth < maxDepth ? kidsOf(a.id) : []
+            let r = kids.isEmpty ? keep(a) : kids.contains { survives($0, depth + 1) }
+            known[a.id] = r
+            return r
+        }
+        return AreaTree(areas.filter { survives($0, 0) })
+    }
+}

@@ -23,13 +23,20 @@ public struct ExportArea: Hashable, Sendable {
     public var everyDays: Int
     /// ISO 8601 timestamps of each "Did it"; written when there are any.
     public var doneAt: [String]
+    /// Minutes after midnight it is due by (see `Area.dueMinute`); written when set.
+    public var dueMinute: Int?
+    /// Days from due to 0 (see `Area.fadeDays`); written when set.
+    public var fadeDays: Int?
     /// One-off tasks; written when there are any.
     public var tasks: [AreaTask]
+    /// Notifications around its due date (see `Area.reminders`); the ones that are on are written.
+    public var reminders: AreaReminders
 
     public init(id: String, parentId: String?, name: String, sortOrder: Int, defaultImportance: Int,
                 archivedAt: String?, createdAt: String, updatedAt: String, alsoUnder: [String] = [],
                 kind: AreaKind = .score, everyDays: Int = Int(Fading.defaultEvery), doneAt: [String] = [],
-                tasks: [AreaTask] = []) {
+                dueMinute: Int? = nil, fadeDays: Int? = nil, tasks: [AreaTask] = [],
+                reminders: AreaReminders = .none) {
         self.id = id
         self.parentId = parentId
         self.name = name
@@ -42,14 +49,17 @@ public struct ExportArea: Hashable, Sendable {
         self.kind = kind
         self.everyDays = everyDays
         self.doneAt = doneAt
+        self.dueMinute = dueMinute
+        self.fadeDays = fadeDays
         self.tasks = tasks
+        self.reminders = reminders
     }
 
     /// The in-memory shape used for scoring.
     public var area: Area {
         Area(id: id, parentId: parentId, name: name, sortOrder: sortOrder,
              defaultImportance: defaultImportance, archived: archivedAt != nil, alsoUnder: alsoUnder,
-             kind: kind, everyDays: Double(everyDays), doneAt: doneAt.compactMap(ExportCodec.date(fromTimestamp:)).sorted(), tasks: tasks)
+             kind: kind, everyDays: Double(everyDays), doneAt: doneAt.compactMap(ExportCodec.date(fromTimestamp:)).sorted(), dueMinute: dueMinute, fadeDays: fadeDays.map(Double.init), tasks: tasks, reminders: reminders)
     }
 }
 
@@ -263,6 +273,8 @@ public enum ExportCodec {
         if a.kind.isRepeating {
             pairs.append(("kind", .string(a.kind.rawValue)))
             pairs.append(("everyDays", .int(a.everyDays)))
+            if let m = a.dueMinute { pairs.append(("dueMinute", .int(m))) }
+            if let f = a.fadeDays { pairs.append(("fadeDays", .int(f))) }
         }
         if !a.doneAt.isEmpty {
             pairs.append(("doneAt", .array(a.doneAt.map { .string($0) })))
@@ -273,6 +285,13 @@ public enum ExportCodec {
                 if let due = t.due { o.append(("due", .string(due))) }
                 return .object(o)
             })))
+        }
+        if a.reminders.isOn {
+            var o: [(String, Out)] = []
+            if a.reminders.before { o.append(("beforeMinutes", .int(a.reminders.beforeMinutes))) }
+            if a.reminders.atDue { o.append(("atDue", .int(1))) }
+            if a.reminders.after { o.append(("afterMinutes", .int(a.reminders.afterMinutes))) }
+            pairs.append(("reminders", .object(o)))
         }
         return .object(pairs)
     }
@@ -513,7 +532,10 @@ public enum ExportCodec {
                         return nil
                     }
                 }(),
-                tasks: tasks(o["tasks"])
+                dueMinute: integer(o["dueMinute"]).flatMap { (0..<1440).contains($0) ? $0 : nil },
+                fadeDays: integer(o["fadeDays"]).map { max(1, min(3650, $0)) },
+                tasks: tasks(o["tasks"]),
+                reminders: reminders(o["reminders"])
             ))
         }
         var checkIns: [ExportCheckIn] = []
@@ -572,6 +594,17 @@ public enum ExportCodec {
             if case let .string(p) = x, p != id, ids.contains(p), !out.contains(p) { out.append(p) }
         }
         return out
+    }
+
+    /// Lenient: a reminder is on when its key is there with a sensible number.
+    private static func reminders(_ v: JSONValue?) -> AreaReminders {
+        guard case let .object(o)? = v else { return .none }
+        func minutes(_ key: String) -> Int? { integer(o[key]).flatMap { (1...525_600).contains($0) ? $0 : nil } }
+        var r = AreaReminders.none
+        if let m = minutes("beforeMinutes") { r.before = true; r.beforeMinutes = m }
+        if integer(o["atDue"]) == 1 { r.atDue = true }
+        if let m = minutes("afterMinutes") { r.after = true; r.afterMinutes = m }
+        return r
     }
 
     /// Lenient: tasks without an id or title are dropped, and a due date that is not a date is ignored.

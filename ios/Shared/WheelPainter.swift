@@ -123,12 +123,18 @@ enum WheelPainter {
         }
     }
 
-    /// The fill for a slice: one flat colour (see `fillColor`).
+    /// The fill for a slice: one flat colour (see `fillColor`), or with the wheel set to Priority,
+    /// the colour of its bar in "Where to focus" (see `focusColor`).
     struct SlicePaint {
-        init(_ env: EnvironmentValues) {}
+        private let dimmed: Set<String>
+
+        init(_ env: EnvironmentValues) { dimmed = env.wheelDimmed }
 
         func shading(_ s: WheelLayout.Slice, centre: CGPoint, r0: Double, R: Double) -> GraphicsContext.Shading {
-            .color(WheelPainter.fillColor(score: s.score, hot: s.hot, warm: s.warm))
+            if dimmed.contains(s.leafId) { return .color(Palette.mut.opacity(0.22)) }
+            return PaletteStore.shared.colouring == .priority
+                ? .color(WheelPainter.focusColor(priority: s.priority, hot: s.hot, warm: s.warm))
+                : .color(WheelPainter.fillColor(score: s.score, hot: s.hot, warm: s.warm))
         }
     }
 
@@ -174,5 +180,17 @@ enum WheelPainter {
             context.draw(Text("weighted").font(.caption).foregroundColor(Palette.mut),
                          at: CGPoint(x: l.cx, y: l.cy + size / 2 + 4), anchor: .center)
         }
+    }
+}
+
+private struct WheelDimmedKey: EnvironmentKey {
+    static let defaultValue: Set<String> = []
+}
+
+extension EnvironmentValues {
+    /// The bottom-level areas whose slices the wheel draws greyed out (the focus list's filter).
+    var wheelDimmed: Set<String> {
+        get { self[WheelDimmedKey.self] }
+        set { self[WheelDimmedKey.self] = newValue }
     }
 }

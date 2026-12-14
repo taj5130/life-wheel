@@ -377,8 +377,8 @@ private struct AreaEditRow: View {
     private var linkNote: String? {
         if let from = linkedFrom { return "From \(from.name)" }
         var parts: [String] = []
-        if area.kind == .fading && subAreaCount == 0 { parts.append("Fades · every \(FadingLength.title(area.everyDays))") }
-        if area.kind == .practice && subAreaCount == 0 { parts.append("Practice · every \(FadingLength.title(area.everyDays))") }
+        if area.kind == .fading && subAreaCount == 0 { parts.append("Fades · every \(FadingLength.title(area.everyDays))" + FadingLength.by(area.dueMinute)) }
+        if area.kind == .practice && subAreaCount == 0 { parts.append("Practice · every \(FadingLength.title(area.everyDays))" + FadingLength.by(area.dueMinute)) }
         if !alsoUnder.isEmpty { parts.append("Also under " + ListFormatter.localizedString(byJoining: alsoUnder.map(\.name))) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

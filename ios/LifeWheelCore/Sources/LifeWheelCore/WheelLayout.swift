@@ -14,6 +14,8 @@ public struct WheelLayout: Sendable {
         public let hot: Bool
         /// Next in line after those: drawn in soft coral.
         public var warm: Bool = false
+        /// Its focus priority (`FocusRow.priority`): what its bar in "Where to focus" shows.
+        public var priority: Double = 0
     }
 
     public struct Wedge: Hashable, Sendable, Identifiable {
@@ -120,6 +122,8 @@ public struct WheelLayout: Sendable {
         let hotLeaves = Set(focus.filter { $0.hot }.map { $0.areaId })
         let hotWedges = Set(focus.filter { $0.hot }.map { $0.branchId })
         let warmLeaves = Set(focus.filter { $0.warm }.map { $0.areaId })
+        var priorityOf: [String: Double] = [:]
+        for row in focus { priorityOf[row.areaId] = row.priority }
 
         var wedges: [Wedge] = []
         var labels: [Label] = []
@@ -142,7 +146,7 @@ public struct WheelLayout: Sendable {
                     ? area.name
                     : ([area.name] + tree.pathNames(from: area.id, to: l.area.id)).joined(separator: " › ")
                 let hot = hotLeaves.contains(l.area.id), warm = warmLeaves.contains(l.area.id)
-                slices.append(Slice(leafId: l.area.id, label: label, start: start, end: end, score: tree.score(c, l.area), hot: hot, warm: warm))
+                slices.append(Slice(leafId: l.area.id, label: label, start: start, end: end, score: tree.score(c, l.area), hot: hot, warm: warm, priority: priorityOf[l.area.id] ?? 0))
                 b += sub
             }
             let hot = hotWedges.contains(area.id)

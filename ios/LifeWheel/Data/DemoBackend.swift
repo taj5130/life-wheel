@@ -96,6 +96,36 @@ final class DemoBackend: Backend, @unchecked Sendable {
         }
     }
 
+    func setDueMinute(id: String, minute: Int?) async throws {
+        let now = Records.now()
+        locked {
+            if let i = self.areas.firstIndex(where: { $0.id == id }) {
+                self.areas[i].dueMinute = minute
+                self.areas[i].updatedAt = now
+            }
+        }
+    }
+
+    func setFadeDays(id: String, days: Int?) async throws {
+        let now = Records.now()
+        locked {
+            if let i = self.areas.firstIndex(where: { $0.id == id }) {
+                self.areas[i].fadeDays = days
+                self.areas[i].updatedAt = now
+            }
+        }
+    }
+
+    func setReminders(id: String, reminders: AreaReminders) async throws {
+        let now = Records.now()
+        locked {
+            if let i = self.areas.firstIndex(where: { $0.id == id }) {
+                self.areas[i].reminders = reminders
+                self.areas[i].updatedAt = now
+            }
+        }
+    }
+
     func setTasks(id: String, tasks: [AreaTask]) async throws {
         let now = Records.now()
         locked {

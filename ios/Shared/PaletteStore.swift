@@ -42,6 +42,22 @@ enum WheelFill: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+/// What a slice's colour says when the fill is By score (the switch under the wheel).
+enum WheelColouring: String, CaseIterable, Identifiable {
+    /// Its score on your colour scale.
+    case score
+    /// Its focus priority, coloured like its bar in "Where to focus".
+    case priority
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .score: "Score"
+        case .priority: "Priority"
+        }
+    }
+}
+
 /// One point on the By score colour scale: a score from 0 to 10 and its colour. A point can use
 /// one of your wheel colours, so changing that colour changes the scale too, or a colour of its own.
 struct ScaleStop: Codable, Equatable, Identifiable {
@@ -67,6 +83,8 @@ final class PaletteStore {
     private(set) var picks: [PaletteRole: UInt32] = [:]
     /// How the wheel fills its slices.
     private(set) var fill: WheelFill = .solid
+    /// What a slice's colour says when the fill is By score.
+    private(set) var colouring: WheelColouring = .score
     /// The By score colour scale, sorted by score; `nil` until you change it from the default.
     private(set) var customScale: [ScaleStop]?
     /// The By score colour scale in use, sorted by score.
@@ -88,6 +106,8 @@ final class PaletteStore {
         if found != picks { picks = found }
         let f = defaults.string(forKey: Self.fillKey).flatMap(WheelFill.init(rawValue:)) ?? .solid
         if f != fill { fill = f }
+        let by = defaults.string(forKey: Self.colouringKey).flatMap(WheelColouring.init(rawValue:)) ?? .score
+        if by != colouring { colouring = by }
         let s = defaults.data(forKey: Self.scaleKey).flatMap { try? JSONDecoder().decode([ScaleStop].self, from: $0) }
         if s != customScale { customScale = s.flatMap { $0.count >= 2 ? $0 : nil } }
         let sets = defaults.data(forKey: Self.setsKey).flatMap { try? JSONDecoder().decode([SavedSet].self, from: $0) } ?? []
@@ -117,6 +137,14 @@ final class PaletteStore {
     }
 
     private static let fillKey = "palette.fill"
+
+    func setColouring(_ c: WheelColouring) {
+        guard c != colouring else { return }
+        colouring = c
+        defaults.set(c.rawValue, forKey: Self.colouringKey)
+    }
+
+    private static let colouringKey = "palette.colouring"
 
     func set(_ role: PaletteRole, _ hex: UInt32) {
         guard picks[role] != hex else { return }

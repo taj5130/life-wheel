@@ -37,6 +37,12 @@ protocol Backend: AnyObject, Sendable {
     func setKind(id: String, kind: AreaKind, everyDays: Int) async throws
     /// The times "Did it" was tapped for a fading area (ISO 8601).
     func setDoneAt(id: String, doneAt: [String]) async throws
+    /// The time of day a fading area is due by, in minutes after midnight; nil for none.
+    func setDueMinute(id: String, minute: Int?) async throws
+    /// How many days after it is due a fading area takes to reach 0; nil for its period.
+    func setFadeDays(id: String, days: Int?) async throws
+    /// Which notifications a fading or practice area sends around its due date.
+    func setReminders(id: String, reminders: AreaReminders) async throws
     /// The area's one-off tasks, replaced as a whole.
     func setTasks(id: String, tasks: [AreaTask]) async throws
     /// Moves an area (with everything under it) to another parent, or to the top level (nil).

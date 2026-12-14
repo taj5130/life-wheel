@@ -17,6 +17,7 @@ struct WheelView: View {
     var showLabels = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.wheelDimmed) private var dimmed
     @State private var grown = false
     /// The route the wheel last came to rest on; differs from `route` while it moves.
     @State private var settled: [String]
@@ -49,8 +50,9 @@ struct WheelView: View {
         // Read here so picking a colour or fill in Data › Colours redraws the Canvas layers below.
         let picks = PaletteStore.shared.picks
         let fill = PaletteStore.shared.fill
+        let colouring = PaletteStore.shared.colouring
         GeometryReader { geo in
-            let _ = (picks, fill)
+            let _ = (picks, fill, colouring, dimmed)
             let layout = layout(scope, geo.size)
             Group {
                 if settled != route, let morph = morph(from: settled, to: route, size: geo.size) {

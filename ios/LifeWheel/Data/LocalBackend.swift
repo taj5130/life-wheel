@@ -26,8 +26,14 @@ final class AreaRecord {
     var everyDays: Int = 7
     /// `ExportArea.doneAt`, comma-separated ISO timestamps.
     var doneAtList: String = ""
+    /// `ExportArea.dueMinute`.
+    var dueMinute: Int?
+    /// `ExportArea.fadeDays`.
+    var fadeDays: Int?
     /// `ExportArea.tasks` as JSON (`[AreaTask]`).
     var tasksData: Data = Data()
+    /// `ExportArea.reminders` as JSON (`AreaReminders`); empty for none.
+    var remindersData: Data = Data()
 
     init(_ a: ExportArea) {
         uid = a.id
@@ -42,7 +48,10 @@ final class AreaRecord {
         kind = a.kind.rawValue
         everyDays = a.everyDays
         doneAtList = a.doneAt.joined(separator: ",")
+        dueMinute = a.dueMinute
+        fadeDays = a.fadeDays
         tasksData = a.tasks.isEmpty ? Data() : ((try? JSONEncoder().encode(a.tasks)) ?? Data())
+        remindersData = a.reminders == .none ? Data() : ((try? JSONEncoder().encode(a.reminders)) ?? Data())
     }
 
     var record: ExportArea {
@@ -50,8 +59,9 @@ final class AreaRecord {
                    archivedAt: archivedAt, createdAt: createdAt, updatedAt: updatedAt,
                    alsoUnder: alsoUnderIds.split(separator: ",").map(String.init),
                    kind: AreaKind(rawValue: kind) ?? .score, everyDays: everyDays,
-                   doneAt: doneAtList.split(separator: ",").map(String.init),
-                   tasks: tasksData.isEmpty ? [] : ((try? JSONDecoder().decode([AreaTask].self, from: tasksData)) ?? []))
+                   doneAt: doneAtList.split(separator: ",").map(String.init), dueMinute: dueMinute, fadeDays: fadeDays,
+                   tasks: tasksData.isEmpty ? [] : ((try? JSONDecoder().decode([AreaTask].self, from: tasksData)) ?? []),
+                   reminders: remindersData.isEmpty ? .none : ((try? JSONDecoder().decode(AreaReminders.self, from: remindersData)) ?? .none))
     }
 }
 
@@ -250,6 +260,42 @@ final class LocalBackend: Backend, @unchecked Sendable {
                 let now = Records.now()
                 for r in try Self.fetchAreas(ctx) where r.uid == id {
                     r.doneAtList = doneAt.joined(separator: ",")
+                    r.updatedAt = now
+                }
+            }
+        }
+    }
+
+    func setDueMinute(id: String, minute: Int?) async throws {
+        try await MainActor.run {
+            try self.transaction { ctx -> Void in
+                let now = Records.now()
+                for r in try Self.fetchAreas(ctx) where r.uid == id {
+                    r.dueMinute = minute
+                    r.updatedAt = now
+                }
+            }
+        }
+    }
+
+    func setFadeDays(id: String, days: Int?) async throws {
+        try await MainActor.run {
+            try self.transaction { ctx -> Void in
+                let now = Records.now()
+                for r in try Self.fetchAreas(ctx) where r.uid == id {
+                    r.fadeDays = days
+                    r.updatedAt = now
+                }
+            }
+        }
+    }
+
+    func setReminders(id: String, reminders: AreaReminders) async throws {
+        try await MainActor.run {
+            try self.transaction { ctx -> Void in
+                let now = Records.now()
+                for r in try Self.fetchAreas(ctx) where r.uid == id {
+                    r.remindersData = reminders == .none ? Data() : try JSONEncoder().encode(reminders)
                     r.updatedAt = now
                 }
             }

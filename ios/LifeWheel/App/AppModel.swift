@@ -132,6 +132,8 @@ final class AppModel {
         checkIns = CheckInOrder.sorted(data.checkIns)
         tree = AreaTree(data.areas)
         hasLoaded = true
+        // Due dates move with every "Did it" and every change to an area.
+        DueReminders.schedule(for: tree.areas)
         wheelRoute = validRoute(wheelRoute)
         trendsScope = validScope(trendsScope)
         if let v = viewingId, !checkIns.contains(where: { $0.id == v }) { viewingId = nil }
@@ -435,6 +437,36 @@ final class AppModel {
     func setKind(_ area: Area, _ kind: AreaKind, everyDays: Int? = nil) async {
         do {
             try await backend.setKind(id: area.id, kind: kind, everyDays: everyDays ?? Int(area.everyDays))
+        } catch {
+            showToast("Could not save that change.")
+        }
+        await reload()
+    }
+
+    /// The time of day a fading area is due by (minutes after midnight), or nil for none.
+    func setDueMinute(_ area: Area, _ minute: Int?) async {
+        do {
+            try await backend.setDueMinute(id: area.id, minute: minute)
+        } catch {
+            showToast("Could not save that change.")
+        }
+        await reload()
+    }
+
+    /// How many days after it is due a fading area takes to reach 0, or nil for its period.
+    func setFadeDays(_ area: Area, _ days: Int?) async {
+        do {
+            try await backend.setFadeDays(id: area.id, days: days)
+        } catch {
+            showToast("Could not save that change.")
+        }
+        await reload()
+    }
+
+    /// Which notifications a fading or practice area sends around its due date.
+    func setReminders(_ area: Area, _ reminders: AreaReminders) async {
+        do {
+            try await backend.setReminders(id: area.id, reminders: reminders)
         } catch {
             showToast("Could not save that change.")
         }

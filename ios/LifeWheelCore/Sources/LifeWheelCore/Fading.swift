@@ -32,10 +32,33 @@ public enum Fading {
         return late >= 1 ? 0 : 10 * (1 - late * late)
     }
 
+    /// The value at `date` for something last done at `last` and due at `due`: 10 until it is
+    /// due, then fading to 0 over `fade` more days.
+    public static func value(at date: Date, last: Date, due: Date, fade: Double) -> Double {
+        guard fade > 0, date > due else { return 10 }
+        let late = date.timeIntervalSince(due) / (fade * 86_400)
+        return late >= 1 ? 0 : 10 * (1 - late * late)
+    }
+
+    /// When it is next due after doing it at `last`. With a time of day (`Area.dueMinute`), by
+    /// that time `everyDays` calendar days after the day it was done ("every day by 9 pm": done
+    /// any time Monday, due 9 pm Tuesday); otherwise exactly `everyDays` later.
+    public static func due(after last: Date, _ area: Area, calendar: Calendar = .current) -> Date {
+        guard let minute = area.dueMinute else { return last.addingTimeInterval(area.everyDays * 86_400) }
+        let days = max(1, Int(area.everyDays.rounded()))
+        let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: last)) ?? last
+        return calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: day)
+            ?? day.addingTimeInterval(Double(minute) * 60)
+    }
+
+    private static func value(_ area: Area, last: Date, at date: Date) -> Double {
+        value(at: date, last: last, due: due(after: last, area), fade: area.fadeDays ?? area.everyDays)
+    }
+
     /// Right now: from the last time it was done; nil if it has never been done.
     public static func now(_ area: Area, at date: Date = Date()) -> Double? {
         guard let last = area.doneAt.filter({ $0 <= date }).max() else { return nil }
-        return value(daysSince: date.timeIntervalSince(last) / 86_400, every: area.everyDays)
+        return value(area, last: last, at: date)
     }
 
     /// The average value over the last `days` days, from the first time it was done if that is
@@ -54,18 +77,20 @@ public enum Fading {
         for k in 0...steps {
             let t = start.addingTimeInterval(span * Double(k) / Double(steps))
             while i < done.endIndex, done[i] <= t { last = done[i]; i += 1 }
-            if let last { sum += value(daysSince: t.timeIntervalSince(last) / 86_400, every: area.everyDays) }
+            if let last { sum += value(area, last: last, at: t) }
         }
         return sum / Double(steps + 1)
     }
 
     /// How pressing it is to do again, 0 to 10, for the focus list: 0 just after doing it, rising
-    /// slowly and then steeply to 10 on the due date (and 10 while overdue). Unlike `now`, which
+    /// slowly and then steeply to 10 when it is due (and 10 while overdue). Unlike `now`, which
     /// stays at 10 until it is due, this says it is coming up. Nil if never done.
     public static func urgency(_ area: Area, at date: Date = Date()) -> Double? {
         guard area.kind.isRepeating, area.everyDays > 0,
               let last = area.doneAt.filter({ $0 <= date }).max() else { return nil }
-        let x = date.timeIntervalSince(last) / 86_400 / area.everyDays
+        let span = due(after: last, area).timeIntervalSince(last)
+        guard span > 0 else { return 10 }
+        let x = date.timeIntervalSince(last) / span
         if x >= 1 { return 10 }
         // Doubles each fifth of the way: about 1.5 halfway, 5 at 80%, 7 at 90%, 10 when due.
         let k = 5.0
@@ -74,7 +99,7 @@ public enum Fading {
 
     /// When it is next due (it starts to fade after this); nil if never done.
     public static func due(_ area: Area) -> Date? {
-        area.doneAt.max().map { $0.addingTimeInterval(area.everyDays * 86_400) }
+        area.doneAt.max().map { due(after: $0, area) }
     }
 }
 

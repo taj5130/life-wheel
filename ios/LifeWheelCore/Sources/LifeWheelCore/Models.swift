@@ -19,12 +19,20 @@ public struct Area: Identifiable, Hashable, Codable, Sendable {
     public var everyDays: Double
     /// For a fading area: when you did it.
     public var doneAt: [Date]
+    /// For a fading area: the time of day it is due by, in minutes after midnight (21 * 60 for
+    /// "by 9 pm"). Nil: due exactly `everyDays` after you last did it.
+    public var dueMinute: Int?
+    /// For a fading area: how many days after it is due it takes to reach 0. Nil: `everyDays`.
+    public var fadeDays: Double?
     /// One-off tasks under it (see `AreaTask`).
     public var tasks: [AreaTask]
+    /// For a fading or practice area: which notifications to send around its due date.
+    public var reminders: AreaReminders
 
     public init(id: String, parentId: String?, name: String, sortOrder: Int, defaultImportance: Int,
                 archived: Bool = false, alsoUnder: [String] = [], kind: AreaKind = .score,
-                everyDays: Double = Fading.defaultEvery, doneAt: [Date] = [], tasks: [AreaTask] = []) {
+                everyDays: Double = Fading.defaultEvery, doneAt: [Date] = [], dueMinute: Int? = nil,
+                fadeDays: Double? = nil, tasks: [AreaTask] = [], reminders: AreaReminders = .none) {
         self.id = id
         self.parentId = parentId
         self.name = name
@@ -35,11 +43,14 @@ public struct Area: Identifiable, Hashable, Codable, Sendable {
         self.kind = kind
         self.everyDays = everyDays
         self.doneAt = doneAt
+        self.dueMinute = dueMinute
+        self.fadeDays = fadeDays
         self.tasks = tasks
+        self.reminders = reminders
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, parentId, name, sortOrder, defaultImportance, archived, alsoUnder, kind, everyDays, doneAt, tasks
+        case id, parentId, name, sortOrder, defaultImportance, archived, alsoUnder, kind, everyDays, doneAt, dueMinute, fadeDays, tasks, reminders
     }
 
     /// Lenient about `alsoUnder`, which older snapshots (the widget's) do not have.
@@ -55,7 +66,10 @@ public struct Area: Identifiable, Hashable, Codable, Sendable {
         kind = (try? c.decodeIfPresent(AreaKind.self, forKey: .kind)) ?? .score
         everyDays = try c.decodeIfPresent(Double.self, forKey: .everyDays) ?? Fading.defaultEvery
         doneAt = try c.decodeIfPresent([Date].self, forKey: .doneAt) ?? []
+        dueMinute = try? c.decodeIfPresent(Int.self, forKey: .dueMinute)
+        fadeDays = try? c.decodeIfPresent(Double.self, forKey: .fadeDays)
         tasks = (try? c.decodeIfPresent([AreaTask].self, forKey: .tasks)) ?? []
+        reminders = (try? c.decodeIfPresent(AreaReminders.self, forKey: .reminders)) ?? .none
     }
 }
 
@@ -156,4 +170,40 @@ public enum StarterAreas {
         Node("Growth & learning", 3),
         Node("Home & surroundings", 2),
     ]
+}
+
+/// The notifications for one fading or practice area: a while before it is due, when it is due,
+/// and a while after. Each is on or off by itself and keeps its length while off.
+public struct AreaReminders: Hashable, Codable, Sendable {
+    public var before: Bool
+    /// How long before it is due, in minutes.
+    public var beforeMinutes: Int
+    public var atDue: Bool
+    public var after: Bool
+    /// How long after it is due, in minutes.
+    public var afterMinutes: Int
+
+    public init(before: Bool = false, beforeMinutes: Int = 1440, atDue: Bool = false,
+                after: Bool = false, afterMinutes: Int = 1440) {
+        self.before = before
+        self.beforeMinutes = max(1, beforeMinutes)
+        self.atDue = atDue
+        self.after = after
+        self.afterMinutes = max(1, afterMinutes)
+    }
+
+    public static let none = AreaReminders()
+
+    public var isOn: Bool { before || atDue || after }
+
+    public enum Moment: String, Sendable { case before, due, after }
+
+    /// When to notify for something due at `due`, earliest first.
+    public func moments(due: Date) -> [(moment: Moment, date: Date)] {
+        var out: [(Moment, Date)] = []
+        if before { out.append((.before, due.addingTimeInterval(-Double(beforeMinutes) * 60))) }
+        if atDue { out.append((.due, due)) }
+        if after { out.append((.after, due.addingTimeInterval(Double(afterMinutes) * 60))) }
+        return out
+    }
 }

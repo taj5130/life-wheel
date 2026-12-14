@@ -20,6 +20,7 @@ struct FocusSection: View {
     @Environment(AppModel.self) private var model
     @State private var expanded: Set<String> = []
     @AppStorage("focusFilter") private var filter: FocusFilter = .all
+    @AppStorage("focusFilterWheel") private var wheelRest: FocusFilterWheel = .dimmed
 
     var body: some View {
         let allRows = tree.focus(checkIn, previous, scope: scope)
@@ -27,13 +28,7 @@ struct FocusSection: View {
         // Repeating things to do are the fading areas; practice areas stay with the areas.
         let hasTaskish = !tasks.isEmpty || allRows.contains { tree.byId[$0.areaId]?.kind == .fading }
         let shown = hasTaskish ? filter : .all
-        let rows = allRows.filter { r in
-            switch shown {
-            case .all: true
-            case .areas: tree.byId[r.areaId]?.kind != .fading
-            case .tasks: tree.byId[r.areaId]?.kind == .fading
-            }
-        }
+        let rows = allRows.filter { r in tree.byId[r.areaId].map(shown.includes) ?? true }
         let items: [FocusItem] = (rows.map(FocusItem.area) + (shown == .areas ? [] : tasks.map(FocusItem.task)))
             .enumerated()
             .sorted { l, r in
@@ -57,6 +52,20 @@ struct FocusSection: View {
                     ForEach(FocusFilter.allCases) { f in Text(f.title).tag(f) }
                 }
                 .pickerStyle(.segmented)
+                // The wheel follows the filter; only worth asking when some slices are left out.
+                if shown != .all, rows.count < allRows.count, !rows.isEmpty {
+                    HStack {
+                        Text("Other slices on the wheel")
+                            .font(Typo.small)
+                            .foregroundStyle(Palette.mut)
+                        Spacer()
+                        Picker("Other slices on the wheel", selection: $wheelRest.animation(.easeInOut(duration: 0.25))) {
+                            ForEach(FocusFilterWheel.allCases) { w in Text(w.title).tag(w) }
+                        }
+                        .pickerStyle(.menu)
+                        .tint(Palette.pet)
+                    }
+                }
             }
 
             if items.isEmpty {
@@ -123,6 +132,30 @@ enum FocusFilter: String, CaseIterable, Identifiable {
         case .all: "All"
         case .areas: "Areas"
         case .tasks: "Tasks"
+        }
+    }
+
+    /// Whether a bottom-level area is one of these.
+    func includes(_ area: Area) -> Bool {
+        switch self {
+        case .all: true
+        case .areas: area.kind != .fading
+        case .tasks: area.kind == .fading
+        }
+    }
+}
+
+/// What the wheel does with the slices the focus list's filter leaves out.
+enum FocusFilterWheel: String, CaseIterable, Identifiable {
+    /// Greyed out where they are; the wheel keeps its shape and its scores.
+    case dimmed
+    /// Gone: the rest spread out, and the scores come from what is left.
+    case hidden
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .dimmed: "Dimmed"
+        case .hidden: "Hidden"
         }
     }
 }

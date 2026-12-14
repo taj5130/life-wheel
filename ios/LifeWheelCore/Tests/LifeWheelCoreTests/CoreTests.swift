@@ -279,6 +279,41 @@ final class FadingTests: XCTestCase {
         XCTAssertEqual(Fading.value(daysSince: 14, every: 7), 0)
     }
 
+    func testDueByATimeOfDay() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .current
+        func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Date {
+            cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: h, minute: m))!
+        }
+        var a = Area(id: "w", parentId: nil, name: "Walk", sortOrder: 0, defaultImportance: 3, kind: .fading,
+                     everyDays: 1, dueMinute: 21 * 60)
+        // Done Monday morning or late Monday night: due 9 pm Tuesday either way.
+        XCTAssertEqual(Fading.due(after: at(14, 8), a, calendar: cal), at(15, 21))
+        XCTAssertEqual(Fading.due(after: at(14, 23, 30), a, calendar: cal), at(15, 21))
+        a.doneAt = [at(14, 8)]
+        XCTAssertEqual(Fading.now(a, at: at(15, 20, 59)), 10)
+        XCTAssertLessThan(Fading.now(a, at: at(16, 9))!, 10)
+        XCTAssertEqual(Fading.now(a, at: at(16, 21)), 0)
+        XCTAssertEqual(Fading.urgency(a, at: at(15, 21)), 10)
+        XCTAssertLessThan(Fading.urgency(a, at: at(15, 9))!, 5)
+        // Without a time, exactly a period after.
+        a.dueMinute = nil
+        XCTAssertEqual(Fading.due(a), at(15, 8))
+    }
+
+    func testCustomFadeLength() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var a = Area(id: "w", parentId: nil, name: "Weekly", sortOrder: 0, defaultImportance: 3, kind: .fading,
+                     everyDays: 7, doneAt: [now.addingTimeInterval(-8 * day)])
+        // A day late: still most of the way up with the default (a week to fade)...
+        XCTAssertGreaterThan(Fading.now(a, at: now)!, 9)
+        // ...but at 0 when it reaches 0 a day after it's due.
+        a.fadeDays = 1
+        XCTAssertEqual(Fading.now(a, at: now), 0)
+        a.fadeDays = 2
+        XCTAssertEqual(Fading.now(a, at: now)!, 7.5, accuracy: 1e-9)
+    }
+
     func testNowAndAverages() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var a = Area(id: "d", parentId: nil, name: "Dusting", sortOrder: 0, defaultImportance: 3, kind: .fading, everyDays: 10)
@@ -385,5 +420,20 @@ final class FadingTests: XCTestCase {
         let six = back.area.doneAt[0].addingTimeInterval(6 * day)
         let d = CheckInDraft.new(tree: tree, base: nil, date: "2026-12-07", now: six)
         XCTAssertEqual(d.scores["d"], 8) // 2 days late of 4: 10 × (1 − 0.25) = 7.5, rounded
+    }
+
+    func testKeepingDropsOtherLeavesAndEmptiedBranches() throws {
+        let tree = AreaTree([
+            Area(id: "h", parentId: nil, name: "Home", sortOrder: 0, defaultImportance: 5),
+            Area(id: "d", parentId: "h", name: "Dusting", sortOrder: 0, defaultImportance: 3, kind: .fading),
+            Area(id: "c", parentId: "h", name: "Cosy", sortOrder: 1, defaultImportance: 3),
+            Area(id: "w", parentId: nil, name: "Work", sortOrder: 1, defaultImportance: 4),
+            Area(id: "f", parentId: "w", name: "Focus", sortOrder: 0, defaultImportance: 4),
+        ])
+        let tasks = tree.keeping { $0.kind == .fading }
+        XCTAssertEqual(Set(tasks.areas.map(\.id)), ["h", "d"])
+        XCTAssertEqual(tasks.level(nil).map(\.id), ["h"])
+        let rated = tree.keeping { $0.kind != .fading }
+        XCTAssertEqual(Set(rated.areas.map(\.id)), ["h", "c", "w", "f"])
     }
 }

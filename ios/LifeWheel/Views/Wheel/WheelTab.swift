@@ -1,9 +1,12 @@
 import LifeWheelCore
 import SwiftUI
+import WidgetKit
 
 /// Home: KPIs, level trail, the wheel, where to focus and worth noticing (spec section 4, "Wheel").
 struct WheelTab: View {
     @Environment(AppModel.self) private var model
+    @AppStorage("focusFilter") private var filter: FocusFilter = .all
+    @AppStorage("focusFilterWheel") private var wheelRest: FocusFilterWheel = .dimmed
 
     var body: some View {
         NavigationStack {
@@ -82,16 +85,45 @@ struct WheelTab: View {
         // Shown at the top level too ("All areas"), so opening an area doesn't push the wheel down.
         LevelTrail(tree: model.tree, route: model.wheelRoute) { model.wheelScope = $0 }
 
-        WheelView(tree: model.tree, checkIn: c, previous: prev, route: model.wheelRoute) { id in
+        // The wheel follows the filter on Where to focus, worked out the same way as there.
+        let rows = model.tree.focus(c, prev, scope: scope)
+        let hasTaskish = rows.contains { model.tree.byId[$0.areaId]?.kind == .fading }
+            || !model.taskRows(c, scope: scope).isEmpty
+        let shown: FocusFilter = c != nil && hasTaskish ? filter : .all
+        let left = Set(rows.map(\.areaId).filter { id in model.tree.byId[id].map { !shown.includes($0) } ?? false })
+        // Nothing to filter when every slice here is in, or none is (only one-off tasks match).
+        let filtering = !left.isEmpty && left.count < rows.count
+        let hiding = filtering && wheelRest == .hidden
+        let wheelTree = hiding ? model.tree.keeping(shown.includes) : model.tree
+
+        WheelView(tree: wheelTree, checkIn: c, previous: prev, route: model.wheelRoute) { id in
             withAnimation(.easeInOut(duration: 0.2)) { model.wheelScope = id }
         }
+        .environment(\.wheelDimmed, filtering && !hiding ? left : [])
         .frame(maxWidth: .infinity)
+        if filtering {
+            Text(hiding
+                 ? "Showing only \(shown == .tasks ? "repeating tasks" : "rated areas"): the centre score is theirs alone."
+                 : "\(shown == .tasks ? "Rated areas" : "Repeating tasks") are greyed out.")
+                .font(Typo.small)
+                .foregroundStyle(Palette.mut)
+        }
 
         let zero = model.tree.level(scope).filter { model.tree.importance(c, $0) == 0 }
         if !zero.isEmpty {
             Text("Left off the wheel at importance 0: \(zero.map(\.name).joined(separator: ", ")).")
                 .font(Typo.small)
                 .foregroundStyle(Palette.mut)
+        }
+        // Solid is already the focus colours, so there is nothing to switch between.
+        if PaletteStore.shared.fill == .gradient {
+            Picker("Colour by", selection: Binding(get: { PaletteStore.shared.colouring }, set: { by in
+                withAnimation(.easeInOut(duration: 0.25)) { PaletteStore.shared.setColouring(by) }
+                WidgetCenter.shared.reloadAllTimelines()
+            })) {
+                ForEach(WheelColouring.allCases) { Text("Colour by " + $0.title.lowercased()).tag($0) }
+            }
+            .pickerStyle(.segmented)
         }
         WheelLegend()
 
@@ -166,7 +198,16 @@ struct WheelLegend: View {
         // One line when it fits; stacked at large text sizes.
         VStack(alignment: .leading, spacing: 6) {
             width
-            if PaletteStore.shared.fill == .gradient {
+            if PaletteStore.shared.fill == .gradient, PaletteStore.shared.colouring == .priority {
+                // The scale turned around, as on the bars in Where to focus.
+                HStack(spacing: 6) {
+                    Text("Low priority")
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(LinearGradient(gradient: WheelPainter.scoreGradient(), startPoint: .trailing, endPoint: .leading))
+                        .frame(width: 80, height: 8)
+                    Text("High")
+                }
+            } else if PaletteStore.shared.fill == .gradient {
                 HStack(spacing: 6) {
                     Text("Score 0")
                     RoundedRectangle(cornerRadius: 2, style: .continuous)
@@ -184,7 +225,9 @@ struct WheelLegend: View {
         .font(Typo.small)
         .foregroundStyle(Palette.mut)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(PaletteStore.shared.fill == .gradient
+        .accessibilityLabel(PaletteStore.shared.fill == .gradient && PaletteStore.shared.colouring == .priority
+            ? "Legend: wedge width is importance, fill is score. Each slice's colour comes from its focus priority, as on the bars in Where to focus. Tap a sliced wedge to open it."
+            : PaletteStore.shared.fill == .gradient
             ? "Legend: wedge width is importance, fill is score. Each slice's colour comes from its score on your colour scale, shown from 0 to 10. Tap a sliced wedge to open it."
             : "Legend: wedge width is importance, fill is score. Red is where to focus now, orange is worth working on too, blue is fine. Tap a sliced wedge to open it.")
     }
