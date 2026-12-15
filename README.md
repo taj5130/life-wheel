@@ -7,13 +7,17 @@ Areas nest as deep as you like; a parent's score is the importance-weighted aver
 
 iPhone, with the demo data (`DEMO` launch argument).
 
-| Wheel | Check-in | Trends |
+| Wheel | Inside an area | Where to focus |
 |---|---|---|
-| <img src="docs/screenshots/wheel.png" width="250" alt="The wheel: wedge width is importance, fill is score; where to focus below"> | <img src="docs/screenshots/check-in.png" width="250" alt="A check-in, one top-level area at a time, with a slider per area"> | <img src="docs/screenshots/trends.png" width="250" alt="Score and importance over time for each area"> |
+| <img src="docs/screenshots/wheel.png" width="250" alt="The wheel: every sub-area as a slice, width is importance, fill is score, coloured by priority"> | <img src="docs/screenshots/drill.png" width="250" alt="Tapping Health & body opens its own wheel of sub-areas"> | <img src="docs/screenshots/focus.png" width="250" alt="Where to focus: areas and next steps ranked by importance × (10 − score)"> |
 
-| Areas | Colours | Widgets |
+| An area | Check-in | Trends |
 |---|---|---|
-| <img src="docs/screenshots/areas.png" width="250" alt="The areas tree"> | <img src="docs/screenshots/colours.png" width="250" alt="Picking the app's colours with the wheel in view"> | <img src="docs/screenshots/widget-large.png" width="250" alt="Large widget: the wheel and where to focus, a page at a time"><br><br><img src="docs/screenshots/widget-medium.png" width="250" alt="Medium widget"> |
+| <img src="docs/screenshots/area.png" width="250" alt="An area's page: what a 10 looks like, and a project broken into steps"> | <img src="docs/screenshots/check-in.png" width="250" alt="A check-in, one top-level area at a time, with its sub-areas nested inside"> | <img src="docs/screenshots/trends.png" width="250" alt="Score and importance over time for each area"> |
+
+| Dark mode | Large widget | Medium widget |
+|---|---|---|
+| <img src="docs/screenshots/dark.png" width="250" alt="The wheel in dark mode"> | <img src="docs/screenshots/widget-large.png" width="250" alt="Large widget: the wheel and where to focus, a page at a time"> | <img src="docs/screenshots/widget-medium.png" width="250" alt="Medium widget"> |
 
 | Folder | What | Built with |
 |---|---|---|

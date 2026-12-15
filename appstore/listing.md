@@ -38,6 +38,12 @@ Every area is ranked by importance × (10 − score), so the ones that matter mo
 AREAS INSIDE AREAS
 Split "Health" into sleep, movement and food, or "Work" into workload and growth. A parent's score comes from its sub-areas, weighted by how much each matters. Tap a wedge to open it.
 
+A PAGE FOR EVERY AREA
+Write down what a 10 looks like, add next steps, and break a big one into smaller steps. Short-term steps rank in Where to focus next to the areas themselves.
+
+THINGS THAT FADE
+Some things wear off: dusting, watering the plants, practising guitar. Tap "Did it" and they're back at 10, then they fade once they're overdue, with reminders if you want them.
+
 CHECK-INS THAT TAKE A MINUTE
 Go through one area at a time with a slider for each. Add a note about what's going on. Your next check-in starts from your last one.
 
@@ -51,7 +57,7 @@ YOUR COLOURS
 Pick the colours for "focus now", "worth working on too" and the rest, with the wheel in view while you choose.
 
 PRIVATE BY DESIGN
-No account, no sign-up, no ads, no analytics. Your data stays on your iPhone. Export it to a file whenever you like, to keep a copy or move to a new phone.
+No account, no sign-up, no ads, no analytics. Your data stays on your iPhone. Automatic daily backups keep the last two weeks, and you can export everything to a file whenever you like.
 
 **Keywords (100)**
 
@@ -80,12 +86,13 @@ https://taj5130.github.io/life-wheel/privacy.html
 `appstore/screenshots-6.9/` — 1320 × 2868, the 6.9" iPhone size. App Store Connect scales these down
 for the smaller iPhones, so no other sizes are needed.
 
-1. `1-wheel.png` — the wheel
-2. `2-focus.png` — where to focus
-3. `3-check-in.png` — a check-in
-4. `4-trends.png` — trends
-5. `5-colours.png` — choosing colours
-6. `6-dark.png` — dark mode
+1. `1-wheel.png` — the wheel, every sub-area a slice
+2. `2-drill.png` — inside an area: Health & body's own wheel
+3. `3-focus.png` — where to focus, areas and next steps together
+4. `4-area.png` — an area's page: what a 10 looks like, a project in steps
+5. `5-check-in.png` — a check-in with nested sub-areas
+6. `6-trends.png` — trends
+7. `7-dark.png` — dark mode
 
 ## App Privacy
 
