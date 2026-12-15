@@ -21,3 +21,8 @@ android/.kotlin/
 web/dist/
 web/test-results/
 web/playwright-report/
+
+# Local notes for agents working on Tyler's copy
+.claude/
+CLAUDE.md
+AGENTS.md

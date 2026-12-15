@@ -75,8 +75,17 @@ final class AppModel {
     private(set) var lastExportAt: Date? = nil
     /// A newly added area whose name field should take focus.
     var pendingFocusAreaId: String? = nil
+    /// The area whose page is open (`AreaPage`), from any tab.
+    var areaPageId: String? = nil
+    /// The automatic backups on this iPhone, newest first (see `BackupStore`), as last listed by
+    /// `refreshBackups()`: the screens that show them ask for it.
+    private(set) var backups: [BackupEntry] = []
 
     @ObservationIgnored private var started = false
+    /// A backup waiting for things to settle (see `scheduleBackup`).
+    @ObservationIgnored private var backupTask: Task<Void, Never>? = nil
+    /// The latest change to an area's tasks; the next one waits for it (see `changeTasks`).
+    @ObservationIgnored private var taskChanges: Task<Void, Never>? = nil
 
     init(backend: any Backend) {
         self.backend = backend
@@ -91,7 +100,26 @@ final class AppModel {
     func start() {
         guard !started else { return }
         started = true
-        Task { await reload() }
+        Task {
+            await reload()
+            if storeProblem == nil {
+                await backUpNow(atLaunch: true)
+            } else {
+                // Only the "could not open" banner needs the list straight away; the Data screen
+                // loads it when it is shown.
+                await refreshBackups()
+            }
+        }
+        // Leaving the app with a backup still waiting: write it now.
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.backupTask != nil else { return }
+                let app = UIApplication.shared
+                let id = app.beginBackgroundTask(withName: "Life Wheel backup")
+                await self.flushBackup()
+                app.endBackgroundTask(id)
+            }
+        }
     }
 
     /// Forgets everything shown and loaded (after an import or erase); the caller reloads.
@@ -142,8 +170,17 @@ final class AppModel {
             draftDirty = false
             checkInStep = 0
         }
-        if !draftDirty && draft?.editingId == nil { draft = nil }
+        if let d = draft, d.editingId == nil {
+            if draftDirty {
+                followFadingInDraft()
+            } else {
+                // Untouched: start it again from what was just loaded. In place, so a check-in that
+                // is on screen (after "Did it" there) keeps its step and scroll position.
+                draft = CheckInDraft.new(tree: tree, base: latest, date: CalendarDate.today(), now: Date())
+            }
+        }
         publishToWidget()
+        scheduleBackup()
     }
 
     /// Leaves the latest check-ins where the widget reads them, and redraws it when they changed.
@@ -267,8 +304,18 @@ final class AppModel {
         ensureDraft()
         guard var d = draft else { return }
         change(&d)
+        // A change of date moves the moment areas that fade are recorded at.
+        d.followFading(tree: tree, now: Date())
         draft = d
         draftDirty = true
+    }
+
+    /// A new check-in records each area that fades as it stands, so its draft follows "Did it" and
+    /// the passing of time. Not a change the user made: the draft stays as clean as it was.
+    func followFadingInDraft() {
+        guard var d = draft else { return }
+        d.followFading(tree: tree, now: Date())
+        if d != draft { draft = d }
     }
 
     func startEditing(_ checkIn: CheckIn) {
@@ -288,6 +335,7 @@ final class AppModel {
     }
 
     func saveDraft() async {
+        followFadingInDraft()
         guard let d = draft, !isSaving else { return }
         isSaving = true
         defer { isSaving = false }
@@ -463,6 +511,19 @@ final class AppModel {
         await reload()
     }
 
+    /// What a 10 looks like for the area. Saved quietly: it is typed, so there is no reload flash
+    /// worth a toast unless it fails.
+    func setTen(_ area: Area, _ text: String) async {
+        let text = Area.cleanTen(text)
+        guard text != (tree.byId[area.id]?.ten ?? area.ten) else { return }
+        do {
+            try await backend.setTen(id: area.id, text: text)
+        } catch {
+            showToast("Could not save that change.")
+        }
+        await reload()
+    }
+
     /// Which notifications a fading or practice area sends around its due date.
     func setReminders(_ area: Area, _ reminders: AreaReminders) async {
         do {
@@ -497,39 +558,142 @@ final class AppModel {
         tree.taskRows(checkIn, scope: scope, today: CalendarDate.today())
     }
 
+    /// The medium- and long-term tasks at the wheel's level that are not ranked yet.
+    func waitingTaskRows(_ checkIn: CheckIn?, scope: String?) -> [TaskRow] {
+        tree.waitingTaskRows(checkIn, scope: scope, today: CalendarDate.today())
+    }
+
     private func saveTasks(_ area: Area, _ tasks: [AreaTask]) async throws {
         try await backend.setTasks(id: area.id, tasks: tasks)
         await reload()
     }
 
-    func addTask(to area: Area, title: String, due: String?) async {
+    /// Changes an area's tasks: `change` gets them all (the done ones too) as they are when its
+    /// turn comes and returns what they should be (nil to leave them). Changes run one after
+    /// another, each on what the one before saved: two quick ticks would otherwise start from the
+    /// same list, and the second would undo the first. Returns the tasks as they were, or nil if
+    /// nothing was changed or it could not be saved (then `failure` is shown).
+    @discardableResult
+    private func changeTasks(of area: Area, failure: String, _ change: @escaping ([AreaTask]) -> [AreaTask]?) async -> [AreaTask]? {
+        let earlier = taskChanges
+        let work = Task { [weak self] () -> [AreaTask]? in
+            await earlier?.value
+            guard let self else { return nil }
+            let before = self.tree.byId[area.id]?.allTasks ?? area.allTasks
+            guard let after = change(before), after != before else { return nil }
+            do {
+                try await self.saveTasks(area, after)
+                return before
+            } catch {
+                self.showToast(failure)
+                return nil
+            }
+        }
+        taskChanges = Task { _ = await work.value }
+        return await work.value
+    }
+
+    /// Adds a task to do. False if it has no name or could not be saved.
+    @discardableResult
+    func addTask(to area: Area, title: String, due: String?, term: TaskTerm = .short) async -> Bool {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
-        let current = tree.byId[area.id]?.tasks ?? area.tasks
-        do {
-            try await saveTasks(area, current + [AreaTask(id: Records.newId(), title: title, due: due)])
-        } catch {
-            showToast("Could not save that task.")
+        guard !title.isEmpty else { return false }
+        let task = AreaTask(id: Records.newId(), title: title, due: due, term: term)
+        return await changeTasks(of: area, failure: "Could not save that task.") { $0 + [task] } != nil
+    }
+
+    /// Changes one task (its name, due date, term or steps), as it is when the change's turn comes.
+    func changeTask(_ id: String, in area: Area, _ change: @escaping (inout AreaTask) -> Void) async {
+        await changeTasks(of: area, failure: "Could not save that change.") { tasks in
+            guard let i = tasks.firstIndex(where: { $0.id == id }) else { return nil }
+            var tasks = tasks
+            change(&tasks[i])
+            return tasks
         }
     }
 
-    func updateTask(_ task: AreaTask, in area: Area) async {
-        var list = tree.byId[area.id]?.tasks ?? area.tasks
-        guard let i = list.firstIndex(where: { $0.id == task.id }) else { return }
-        list[i] = task
-        do { try await saveTasks(area, list) } catch { showToast("Could not save that change.") }
+    /// Ticks a task off: it moves to the area's done list, with undo.
+    func completeTask(_ task: AreaTask, in area: Area) async {
+        let at = Records.now()
+        let before = await changeTasks(of: area, failure: "Could not save that.") { tasks in
+            guard let i = tasks.firstIndex(where: { $0.id == task.id }), !tasks[i].done else { return nil }
+            var tasks = tasks
+            tasks[i].doneAt = at
+            return tasks
+        }
+        guard let was = before?.first(where: { $0.id == task.id }) else { return }
+        showToast("Done: \(was.title)") { [weak self] in
+            Task { await self?.reopenTask(task, in: area) }
+        }
     }
 
-    /// Ticks a one-off task off: it is gone, with undo.
-    func completeTask(_ task: AreaTask, in area: Area) async {
-        let before = tree.byId[area.id]?.tasks ?? area.tasks
-        do {
-            try await saveTasks(area, before.filter { $0.id != task.id })
-            showToast("Done: \(task.title)") { [weak self] in
-                Task { try? await self?.saveTasks(area, before) }
+    /// Puts a task that was ticked off back among the ones to do, where it was.
+    func reopenTask(_ task: AreaTask, in area: Area) async {
+        await changeTask(task.id, in: area) { $0.doneAt = nil }
+    }
+
+    /// Removes a task for good, whether it is to do or done, with undo.
+    func deleteTask(_ task: AreaTask, in area: Area) async {
+        let before = await changeTasks(of: area, failure: "Could not save that.") { tasks in
+            tasks.filter { $0.id != task.id }
+        }
+        guard let before, let index = before.firstIndex(where: { $0.id == task.id }) else { return }
+        let removed = before[index]
+        showToast("Deleted: \(removed.title)") { [weak self] in
+            Task {
+                // Back where it was, without touching what has changed since.
+                await self?.changeTasks(of: area, failure: "Could not bring that back.") { tasks in
+                    guard !tasks.contains(where: { $0.id == removed.id }) else { return nil }
+                    var tasks = tasks
+                    tasks.insert(removed, at: min(index, tasks.count))
+                    return tasks
+                }
             }
-        } catch {
-            showToast("Could not save that.")
+        }
+    }
+
+    /// Adds a smaller step to a task, at the end.
+    func addStep(to task: AreaTask, in area: Area, title: String) async {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        let step = TaskStep(id: Records.newId(), title: title)
+        await changeTask(task.id, in: area) { $0.steps.append(step) }
+    }
+
+    /// Ticks a step of a task, or unticks it. With `announce` (the focus list, where the next
+    /// step takes its place at once) a tick is shown with undo.
+    func setStep(_ step: TaskStep, done: Bool, of task: AreaTask, in area: Area, announce: Bool = false) async {
+        let at = done ? Records.now() : nil
+        let before = await changeTasks(of: area, failure: "Could not save that.") { tasks in
+            guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return nil }
+            var tasks = tasks
+            tasks[i].setStep(step.id, doneAt: at)
+            return tasks
+        }
+        guard before != nil, announce, done else { return }
+        showToast("Done: \(step.title)") { [weak self] in
+            Task { await self?.setStep(step, done: false, of: task, in: area) }
+        }
+    }
+
+    /// Takes a step out of a task, with undo.
+    func removeStep(_ step: TaskStep, of task: AreaTask, in area: Area) async {
+        let before = await changeTasks(of: area, failure: "Could not save that change.") { tasks in
+            guard let i = tasks.firstIndex(where: { $0.id == task.id }) else { return nil }
+            var tasks = tasks
+            tasks[i].steps.removeAll { $0.id == step.id }
+            return tasks
+        }
+        guard let was = before?.first(where: { $0.id == task.id }),
+              let index = was.steps.firstIndex(where: { $0.id == step.id }) else { return }
+        let removed = was.steps[index]
+        showToast("Removed: \(removed.title)") { [weak self] in
+            Task {
+                await self?.changeTask(task.id, in: area) { t in
+                    guard !t.steps.contains(where: { $0.id == removed.id }) else { return }
+                    t.steps.insert(removed, at: min(index, t.steps.count))
+                }
+            }
         }
     }
 
@@ -644,6 +808,7 @@ final class AppModel {
 
     /// Replaces everything stored with a validated import file. Returns false on failure.
     func importData(_ file: ExportFile) async -> Bool {
+        await keepCopy(before: .beforeImport)
         do {
             try await backend.replaceAll(with: file)
         } catch {
@@ -657,7 +822,7 @@ final class AppModel {
         return true
     }
 
-    /// Deletes every area and check-in.
+    /// Deletes every area and check-in, and the automatic backups of them.
     func eraseAll() async -> Bool {
         do {
             try await backend.eraseAll()
@@ -665,10 +830,117 @@ final class AppModel {
             showToast("Could not erase. Try again.")
             return false
         }
+        backupTask?.cancel()
+        backupTask = nil
+        if backend is LocalBackend {
+            // "All data" is all of it: the backups, and any store set aside as unreadable.
+            await BackupStore.shared.removeAll()
+            LocalStore.removeSetAside()
+            backups = []
+        }
         resetState()
         tab = .wheel
         await reload()
         showToast("All data erased")
+        return true
+    }
+
+    // MARK: - Automatic backups
+
+    /// Backups are kept of the on-device store only, and never while it could not be opened: an
+    /// empty or half-read store must not replace a good backup.
+    var keepsBackups: Bool { backend is LocalBackend && storeProblem == nil }
+
+    /// The saved data could not be opened and there is a backup to start again from
+    /// (`startAgain(from:)`). Not offered with iCloud sync, where iCloud holds the other copy.
+    var backupToStartAgainFrom: BackupEntry? {
+        guard let local = backend as? LocalBackend, local.openFailed, !local.wantsCloudKit else { return nil }
+        return backups.first(where: \.isReadable)
+    }
+
+    func refreshBackups() async {
+        guard backend is LocalBackend else { return }
+        let list = await BackupStore.shared.entries()
+        if list != backups { backups = list }
+    }
+
+    /// Something was loaded: back it up shortly, once a run of changes has settled.
+    private func scheduleBackup() {
+        guard keepsBackups else { return }
+        backupTask?.cancel()
+        backupTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, let self else { return }
+            self.backupTask = nil
+            await self.backUpNow()
+        }
+    }
+
+    private func flushBackup() async {
+        guard backupTask != nil else { return }
+        backupTask?.cancel()
+        backupTask = nil
+        await backUpNow()
+    }
+
+    /// Writes today's backup if anything has changed since it was written. `atLaunch` is for the
+    /// one made as the app starts (see `BackupStore.save`); with iCloud sync, changes from other
+    /// devices arrive while the app is not running, so nothing is read into them.
+    func backUpNow(atLaunch: Bool = false) async {
+        guard keepsBackups, let file = try? await backend.exportAll() else { return }
+        await BackupStore.shared.save(file, atLaunch: atLaunch && backend.storage == .device)
+    }
+
+    /// Keeps what is stored now as a backup of its own, just before all of it is replaced.
+    private func keepCopy(before moment: BackupFiles.Moment) async {
+        guard keepsBackups, let file = try? await backend.exportAll() else { return }
+        await BackupStore.shared.keep(file, before: moment)
+    }
+
+    /// Replaces everything stored with a backup. Returns false on failure.
+    func restoreBackup(_ entry: BackupEntry) async -> Bool {
+        guard let file = try? await BackupStore.shared.file(entry) else {
+            showToast("Could not read that backup. Nothing was changed.")
+            return false
+        }
+        await keepCopy(before: .beforeRestore)
+        do {
+            try await backend.replaceAll(with: file)
+        } catch {
+            showToast("Could not restore. Nothing was changed.")
+            return false
+        }
+        resetState()
+        tab = .wheel
+        await reload()
+        await refreshBackups()
+        showToast("Backup restored")
+        return true
+    }
+
+    /// When the saved data could not be opened: sets it aside (it is not deleted), starts a new
+    /// store and fills it from a backup. Returns false, with nothing changed, on failure.
+    func startAgain(from entry: BackupEntry) async -> Bool {
+        guard let local = backend as? LocalBackend, local.openFailed,
+              let file = try? await BackupStore.shared.file(entry) else {
+            showToast("Could not read that backup. Nothing was changed.")
+            return false
+        }
+        guard local.startAfresh() else {
+            showToast("Could not start again. Nothing was changed.")
+            return false
+        }
+        storeProblem = nil
+        do {
+            try await backend.replaceAll(with: file)
+        } catch {
+            showToast("Started again, but the backup could not be restored. Try it from Data.")
+        }
+        resetState()
+        tab = .wheel
+        await reload()
+        await refreshBackups()
+        if !tree.areas.isEmpty || !checkIns.isEmpty { showToast("Backup restored") }
         return true
     }
 

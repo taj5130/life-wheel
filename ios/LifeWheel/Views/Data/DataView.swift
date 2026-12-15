@@ -43,13 +43,25 @@ struct DataView: View {
                     }
                 }
 
+                if model.backend.storage != .demo {
+                    Section {
+                        NavigationLink {
+                            BackupsView(onRestored: { dismiss() })
+                        } label: {
+                            LabeledContent("Automatic backups", value: model.backups.first?.title ?? "None yet")
+                        }
+                    } footer: {
+                        Text("Saved on this iPhone as you use the app, and kept for the last \(BackupFiles.keepDays) days you used it.")
+                    }
+                }
+
                 Section {
                     Button("Export data") { startExport() }
                         .disabled(busy)
                     Button("Import data") { showImporter = true }
                         .disabled(busy)
                 } header: {
-                    Text("Backup and transfer")
+                    Text("Export and import")
                 } footer: {
                     Text(lastExportText + " Import replaces everything on this device with the file's contents.")
                 }
@@ -106,6 +118,7 @@ struct DataView: View {
         } message: {
             Text(importError ?? "")
         }
+        .task { await model.refreshBackups() }
         .task {
             guard AppConfig.iCloudBuild else { return }
             let status = try? await CKContainer(identifier: LocalStore.cloudKitContainerId).accountStatus()
@@ -120,7 +133,7 @@ struct DataView: View {
         case .demo:
             return "Demo mode: sample data kept in memory only. Nothing is saved, and it resets when the app restarts."
         case .device:
-            return "Stored on this iPhone only. Export a file to keep a backup."
+            return "Stored on this iPhone only. Export a file now and then to keep a copy somewhere else."
         case .iCloud:
             if iCloudAccount == false {
                 return "Stored on this iPhone. It will sync with iCloud once you sign in to iCloud."
@@ -131,7 +144,8 @@ struct DataView: View {
 
     private var eraseFooter: String {
         let place = model.backend.storage == .iCloud ? "this device and from iCloud" : "this device"
-        return "Deletes all your areas and check-ins from " + place + ". This cannot be undone."
+        let backups = model.backend.storage == .demo ? "" : ", and the automatic backups of them"
+        return "Deletes all your areas and check-ins from " + place + backups + ". This cannot be undone."
     }
 
     private var iCloudBinding: Binding<Bool> {
@@ -172,7 +186,8 @@ struct DataView: View {
         let checkIns = file.checkIns.count == 1 ? "1 check-in" : "\(file.checkIns.count) check-ins"
         let when = ExportCodec.date(fromTimestamp: file.exportedAt)?.formatted(date: .abbreviated, time: .shortened)
             ?? file.exportedAt
-        return "Replace everything on this device with \(areas) and \(checkIns) from \(when)?"
+        let kept = model.keepsBackups ? " What you have now is kept as a backup first." : ""
+        return "Replace everything on this device with \(areas) and \(checkIns) from \(when)?" + kept
     }
 
     // MARK: Actions

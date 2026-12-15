@@ -32,7 +32,15 @@ struct MainTabs: View {
                 .tag(AppTab.areas)
         }
         .sheet(isPresented: $model.showData) { DataView() }
+        .sheet(item: Binding(get: { model.areaPageId.map(OpenArea.init) }, set: { model.areaPageId = $0?.id })) { open in
+            AreaPage(areaId: open.id)
+        }
     }
+}
+
+/// The area whose page is open.
+private struct OpenArea: Identifiable {
+    let id: String
 }
 
 #Preview("Demo data") {

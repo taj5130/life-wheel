@@ -25,6 +25,7 @@ struct FocusSection: View {
     var body: some View {
         let allRows = tree.focus(checkIn, previous, scope: scope)
         let tasks = model.taskRows(checkIn, scope: scope)
+        let waiting = model.waitingTaskRows(checkIn, scope: scope)
         // Repeating things to do are the fading areas; practice areas stay with the areas.
         let hasTaskish = !tasks.isEmpty || allRows.contains { tree.byId[$0.areaId]?.kind == .fading }
         let shown = hasTaskish ? filter : .all
@@ -43,9 +44,11 @@ struct FocusSection: View {
                 .font(Typo.section)
                 .foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text(headline(rows))
-                .font(Typo.body)
-                .foregroundStyle(Palette.ink)
+            if let headline = headline(items, shown: shown) {
+                Text(headline)
+                    .font(Typo.body)
+                    .foregroundStyle(Palette.ink)
+            }
 
             if hasTaskish {
                 Picker("Show", selection: $filter) {
@@ -69,7 +72,9 @@ struct FocusSection: View {
             }
 
             if items.isEmpty {
-                Text(shown == .tasks ? "No tasks here. Add one from an area's ⋯ menu." : "Nothing to rank yet.")
+                Text(shown != .tasks ? "Nothing to rank yet."
+                     : waiting.isEmpty ? "No tasks here. Add one with + at the top."
+                     : "No short-term tasks here.")
                     .font(Typo.body).foregroundStyle(Palette.mut)
             }
             ForEach(items) { item in
@@ -91,11 +96,24 @@ struct FocusSection: View {
                             tree: tree, area: area, row: row, maxPriority: maxPriority,
                             isExpanded: expanded.contains(row.id),
                             onToggle: { toggle(row.id) },
-                            onComplete: { Task { await model.completeTask(row.task, in: area) } },
+                            onComplete: {
+                                Task {
+                                    // A task that has been broken down is ticked a step at a time.
+                                    if let step = row.task.nextStep {
+                                        await model.setStep(step, done: true, of: row.task, in: area, announce: true)
+                                    } else {
+                                        await model.completeTask(row.task, in: area)
+                                    }
+                                }
+                            },
                             onDrill: onDrill
                         )
                     }
                 }
+            }
+            if shown != .areas, !waiting.isEmpty {
+                Divider().overlay(Palette.line)
+                WaitingTasks(tree: tree, rows: waiting)
             }
         }
     }
@@ -106,20 +124,42 @@ struct FocusSection: View {
         }
     }
 
-    private func headline(_ rows: [FocusRow]) -> AttributedString {
-        let hot = rows.filter { $0.priority > 0 }
+    /// What to do first, from the list as it is shown: "Next: **Sleep** (Health & body), then
+    /// Money." A task is named like an area, by what there is to do for it. Nil when the list is
+    /// of tasks only and there are none (the line under the filter says so).
+    private func headline(_ items: [FocusItem], shown: FocusFilter) -> AttributedString? {
         guard checkIn != nil else { return AttributedString("Save a check-in to see your priorities.") }
-        guard let first = hot.first, let firstArea = tree.byId[first.areaId] else {
+        let hot = items.filter { $0.priority > 0 }
+        guard let first = hot.first else {
+            if shown == .tasks {
+                return items.isEmpty ? nil : AttributedString("Nothing here is pressing right now.")
+            }
             return AttributedString("Everything here is at 10. Enjoy it.")
         }
-        var s = AttributedString("Next: ") + strong(firstArea.name)
-        let path = tree.pathAbove(first)
+        var s = AttributedString("Next: ") + strong(name(first))
+        let path = place(first)
         if !path.isEmpty { s += AttributedString(" (\(path.joined(separator: " › ")))") }
-        if hot.count > 1, let second = tree.byId[hot[1].areaId] {
-            s += AttributedString(", then \(second.name)")
+        if hot.count > 1 {
+            s += AttributedString(", then \(name(hot[1]))")
         }
         s += AttributedString(".")
         return s
+    }
+
+    /// An area's name; for a task, what there is to do for it now.
+    private func name(_ item: FocusItem) -> String {
+        switch item {
+        case let .area(row): tree.byId[row.areaId]?.name ?? ""
+        case let .task(row): row.task.nextTitle
+        }
+    }
+
+    /// Where an item is: the areas above an area, and the area (with those above it) a task is under.
+    private func place(_ item: FocusItem) -> [String] {
+        switch item {
+        case let .area(row): tree.pathAbove(row)
+        case let .task(row): tree.path(to: row.areaId).map(\.name)
+        }
     }
 }
 
@@ -180,8 +220,113 @@ enum FocusItem: Identifiable {
     }
 }
 
+/// The medium- and long-term tasks that are not ranked yet, folded away under the focus list:
+/// what there is to come back to, in one place. Each opens its area's page, and its term can be
+/// changed here.
+private struct WaitingTasks: View {
+    @Environment(AppModel.self) private var model
+    let tree: AreaTree
+    let rows: [TaskRow]
+    @State private var isOpen = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { isOpen.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("For later").fontWeight(.semibold).foregroundStyle(Palette.ink)
+                        Text(summary).font(Typo.small).foregroundStyle(Palette.mut)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.down")
+                        .imageScale(.small)
+                        .foregroundStyle(Palette.mut)
+                        .rotationEffect(.degrees(isOpen ? 180 : 0))
+                }
+                .frame(minHeight: Metrics.minTouch)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("For later: \(summary)")
+            .accessibilityValue(isOpen ? "expanded" : "collapsed")
+
+            if isOpen {
+                ForEach(TaskTerm.allCases.filter { $0 != .short }) { term in
+                    let group = rows.filter { $0.task.term == term }
+                    if !group.isEmpty {
+                        Text(term.title)
+                            .font(Typo.small.weight(.semibold))
+                            .foregroundStyle(Palette.mut)
+                            .padding(.top, 4)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(group) { row in
+                            if let area = tree.byId[row.areaId] {
+                                WaitingTaskRow(tree: tree, area: area, row: row)
+                            }
+                        }
+                    }
+                }
+                Text("These join the list above when you make them short term, or two weeks before a due date.")
+                    .font(Typo.small)
+                    .foregroundStyle(Palette.mut)
+                    .padding(.top, 2)
+            }
+        }
+        .font(Typo.body)
+    }
+
+    /// "2 medium term · 1 long term"
+    private var summary: String {
+        TaskTerm.allCases.compactMap { term in
+            let n = rows.filter { $0.task.term == term }.count
+            return n == 0 ? nil : "\(n) \(term.title.lowercased())"
+        }
+        .joined(separator: " · ")
+    }
+}
+
+/// One waiting task: where it is and what it is (opens the area's page), and its term.
+private struct WaitingTaskRow: View {
+    @Environment(AppModel.self) private var model
+    let tree: AreaTree
+    let area: Area
+    let row: TaskRow
+
+    var body: some View {
+        let path = tree.path(to: row.areaId).map(\.name).joined(separator: " › ")
+        HStack(spacing: 8) {
+            Button {
+                model.areaPageId = area.id
+            } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(([path] + [row.task.dueLabel.map { "Due \($0)" }, row.task.progress.map { "\($0) done" }].compactMap { $0 }).joined(separator: " · "))
+                        .font(Typo.small)
+                        .foregroundStyle(Palette.mut)
+                    Text(row.task.title)
+                        .foregroundStyle(Palette.ink)
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens \(area.name)")
+
+            TermMenu(term: row.task.term) { term in
+                Task { await model.changeTask(row.task.id, in: area) { $0.term = term } }
+            } onDelete: {
+                Task { await model.deleteTask(row.task, in: area) }
+            }
+        }
+    }
+}
+
 /// A one-off task in the focus list: a tick, the area path (drills in), the title, when it is due
-/// and a bar. Tapping it shows how it is ranked.
+/// and a bar. Tapping it shows how it is ranked. A task that has been broken down shows as its next
+/// step, over the task's name and how far along it is; with every step done it is the task again,
+/// left to tick off.
 struct TaskRowView: View {
     let tree: AreaTree
     let area: Area
@@ -204,7 +349,7 @@ struct TaskRowView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Tick off \(row.task.title)")
+                .accessibilityLabel("Tick off \(row.task.nextTitle)")
 
                 VStack(alignment: .leading, spacing: 1) {
                     Button {
@@ -217,12 +362,20 @@ struct TaskRowView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("In \(path.joined(separator: ", "))")
-                    Text(row.task.title)
+                    Text(row.task.nextTitle)
                         .fontWeight(.semibold)
                         .foregroundStyle(Palette.ink)
                         .multilineTextAlignment(.leading)
+                    if let project {
+                        Text(project)
+                            .font(Typo.small)
+                            .foregroundStyle(Palette.mut)
+                            .multilineTextAlignment(.leading)
+                    }
                 }
-                Spacer(minLength: 8)
+                // All the width the due date leaves: next to a spacer, the text would be offered
+                // only part of it and wrap early.
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: onToggle) {
                     HStack(spacing: 6) {
                         Text(dueText)
@@ -237,7 +390,7 @@ struct TaskRowView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(row.task.title), \(dueText)")
+                .accessibilityLabel("\(row.task.nextTitle), \(dueText)")
                 .accessibilityHint("Shows how it is ranked")
             }
             .font(Typo.body)
@@ -264,6 +417,12 @@ struct TaskRowView: View {
         .accessibilityElement(children: .contain)
     }
 
+    /// Under a step, where it comes in the task it belongs to: "Step 2 of 3 in Buy a house". With
+    /// every step done, "All 3 steps done". Nil for a plain task.
+    private var project: String? {
+        row.task.nextStepPlace.map { "\($0) in \(row.task.title)" } ?? row.task.allStepsDone
+    }
+
     private var dueText: String {
         guard let due = row.task.due, let days = CalendarDate.daysBetween(CalendarDate.today(), due) else { return "No due date" }
         switch days {
@@ -277,6 +436,9 @@ struct TaskRowView: View {
 
     private var formula: String {
         if row.importance == 0 { return "\(area.name) has importance 0: not counted right now" }
+        if row.task.term != .short, let u = row.urgency {
+            return "\(row.task.term.title), so only its due date counts: \(area.name)'s importance \(Format.importance(row.importance)) × due soon \(Format.score(u)) = \(Format.score(row.priority))"
+        }
         if let u = row.urgency, u > row.gap {
             return "\(area.name)'s importance \(Format.importance(row.importance)) × due soon \(Format.score(u)) = \(Format.score(row.priority))"
         }
@@ -288,6 +450,7 @@ struct TaskRowView: View {
 /// One ranked row: the path above it (drills in to its wedge), the name, "score ±change ·
 /// importance N", a bar. Tapping the row shows how it is ranked.
 struct FocusRowView: View {
+    @Environment(AppModel.self) private var model
     let tree: AreaTree
     let checkIn: CheckIn?
     let area: Area
@@ -316,11 +479,19 @@ struct FocusRowView: View {
                         .accessibilityLabel("In \(path.joined(separator: ", "))")
                         .accessibilityHint("Opens \(path[0])")
                     }
-                    Text(area.name)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(nameColor)
-                        .multilineTextAlignment(.leading)
-                        .accessibilityHidden(true)
+                    Button {
+                        model.areaPageId = area.id
+                    } label: {
+                        // The chevron stays with the last word when the name wraps.
+                        (Text(area.name).fontWeight(.semibold).foregroundColor(nameColor)
+                            + Text(" ")
+                            + Text(Image(systemName: "chevron.right")).font(.caption2.weight(.semibold)).foregroundColor(Palette.mut))
+                            .multilineTextAlignment(.leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open \(area.name)")
+                    .accessibilityHint("What a 10 looks like, next steps and how it has moved")
                 }
                 Spacer(minLength: 8)
                 Button(action: onToggle) {

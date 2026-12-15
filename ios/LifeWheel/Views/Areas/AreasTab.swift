@@ -450,6 +450,11 @@ private struct AreaEditRow: View {
         Menu {
             if let from = linkedFrom {
                 Text("Belongs to \(from.name)")
+                Button {
+                    model.areaPageId = area.id
+                } label: {
+                    Label("Details…", systemImage: "info.circle")
+                }
                 Button(action: onUnlink) {
                     Label("Remove from here", systemImage: "link.badge.minus")
                 }
@@ -468,6 +473,11 @@ private struct AreaEditRow: View {
 
     @ViewBuilder
     private var ownMenu: some View {
+            Button {
+                model.areaPageId = area.id
+            } label: {
+                Label("Details…", systemImage: "info.circle")
+            }
             Button(action: onAddSubArea) {
                 Label("Add sub-area", systemImage: "plus")
             }
@@ -639,8 +649,9 @@ private struct MovePicker: View {
     AreasTab().environment(AppModel.preview(tab: .areas))
 }
 
-/// An area's one-off tasks: add one (with an optional due date), tick off, rename, change the due
-/// date. They rank in the focus list with the area's priority, pushed up as they come due.
+/// An area's one-off tasks: add one (with an optional due date and a term), tick off, rename,
+/// change the due date or the term. The short-term ones rank in the focus list with the area's
+/// priority, pushed up as they come due.
 private struct TasksSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -649,6 +660,8 @@ private struct TasksSheet: View {
     @State private var newTitle = ""
     @State private var hasDue = false
     @State private var newDue = Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date()
+    @State private var newTerm: TaskTerm = .short
+    @State private var showDone = false
     @FocusState private var titleFocused: Bool
 
     private var area: Area? { model.tree.byId[areaId] }
@@ -665,18 +678,55 @@ private struct TasksSheet: View {
                     if hasDue {
                         DatePicker("Due", selection: $newDue, displayedComponents: .date)
                     }
+                    Picker("Term", selection: $newTerm) {
+                        ForEach(TaskTerm.allCases) { term in Text(term.title).tag(term) }
+                    }
                     Button(action: add) {
                         Label("Add task", systemImage: "plus.circle.fill").fontWeight(.semibold)
                     }
                     .disabled(newTitle.trimmingCharacters(in: .whitespaces).isEmpty)
                 } footer: {
-                    Text("Ranked in Where to focus with this area's priority, and climbing over the last two weeks before it is due. Ticking a task off removes it. For something that repeats, make an area that fades over time.")
+                    Text("A short-term task is ranked in Where to focus with this area's priority, and climbs over the last two weeks before it is due. Medium- and long-term ones wait until those two weeks. Ticking a task off moves it to Done. For something that repeats, make an area that fades over time.")
                 }
 
                 if let area, !area.tasks.isEmpty {
-                    Section("To do") {
-                        ForEach(area.tasks) { task in
-                            TaskEditLine(area: area, task: task)
+                    // One "To do" list until something is kept for later; then a list for each term.
+                    let split = area.tasks.contains { $0.term != .short }
+                    ForEach(TaskTerm.allCases) { term in
+                        let tasks = area.tasks.filter { $0.term == term }
+                        if !tasks.isEmpty {
+                            Section(split ? term.title : "To do") {
+                                ForEach(tasks) { task in
+                                    TaskEditLine(area: area, task: task)
+                                }
+                            }
+                        }
+                    }
+                }
+                if let area, !area.doneTasks.isEmpty {
+                    let done = area.doneTasks
+                    // Folded away; its lines sit level with the ones to do (a disclosure group
+                    // would set them in).
+                    Section {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) { showDone.toggle() }
+                        } label: {
+                            HStack {
+                                Text("Done (\(done.count))").foregroundStyle(Palette.ink)
+                                Spacer()
+                                Image(systemName: "chevron.down")
+                                    .imageScale(.small)
+                                    .foregroundStyle(Palette.mut)
+                                    .rotationEffect(.degrees(showDone ? 180 : 0))
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityValue(showDone ? "expanded" : "collapsed")
+                        if showDone {
+                            ForEach(done) { task in
+                                DoneTaskLine(area: area, task: task)
+                            }
                         }
                     }
                 }
@@ -698,71 +748,461 @@ private struct TasksSheet: View {
         let title = newTitle
         let due = hasDue ? CalendarDate.string(from: newDue) : nil
         newTitle = ""
-        Task { await model.addTask(to: area, title: title, due: due) }
+        Task { await model.addTask(to: area, title: title, due: due, term: newTerm) }
     }
 }
 
-private struct TaskEditLine: View {
+/// A task's term as a small menu at the end of its line: "Short", with the three to choose from.
+/// On a task's own line the menu also deletes the task (ticking it would count it as done).
+struct TermMenu: View {
+    let term: TaskTerm
+    let onPick: (TaskTerm) -> Void
+    var onDelete: (() -> Void)? = nil
+
+    var body: some View {
+        Menu {
+            ForEach(TaskTerm.allCases) { t in
+                Button {
+                    if t != term { onPick(t) }
+                } label: {
+                    if t == term {
+                        Label(t.title, systemImage: "checkmark")
+                    } else {
+                        Text(t.title)
+                    }
+                }
+            }
+            if let onDelete {
+                Divider()
+                Button(role: .destructive, action: onDelete) {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Text(term.shortTitle)
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+            }
+            .font(Typo.small)
+            .foregroundStyle(Palette.mut)
+            // Never cut short: a menu can give its label a pixel less than it needs.
+            .fixedSize()
+            .frame(minHeight: Metrics.minTouch)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(term.title)
+        .accessibilityHint(onDelete == nil ? "Changes when it is for" : "Changes when it is for, or deletes it")
+    }
+}
+
+/// "Pick a date…" for a task's due date.
+private struct DueDateSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    @State var date: Date
+    let onPick: (Date) -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                DatePicker("Due date", selection: $date, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .tint(Palette.pet)
+                    .padding(.horizontal, 12)
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        onPick(date)
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+        }
+        .presentationDetents([.height(500), .large])
+    }
+}
+
+/// One task: a tick, its title (edit in place), its due date and its term. Used in the tasks sheet
+/// and on the area's page.
+struct TaskEditLine: View {
     @Environment(AppModel.self) private var model
     let area: Area
     let task: AreaTask
 
     @State private var title = ""
+    @State private var pickingDate = false
+    /// "Break it down" was tapped: the line for a first smaller step is out.
+    @State private var breakingDown = false
+    /// A step typed here is on its way to being saved, so the line stays out meanwhile.
+    @State private var addedStep = false
+    @State private var newStep = ""
+    @FocusState private var focused: Bool
+    @FocusState private var addingStep: Bool
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button {
-                Task { await model.completeTask(task, in: area) }
-            } label: {
-                Image(systemName: "circle")
-                    .foregroundStyle(Palette.mut)
-                    .frame(minWidth: Metrics.minTouch, minHeight: Metrics.minTouch)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Tick off \(task.title)")
-
-            VStack(alignment: .leading, spacing: 2) {
-                TextField("Task", text: $title)
-                    .onSubmit(commit)
-                Menu {
-                    Button("No due date") { setDue(nil) }
-                    Button("Today") { setDue(0) }
-                    Button("Tomorrow") { setDue(1) }
-                    Button("In a week") { setDue(7) }
-                    Button("In two weeks") { setDue(14) }
-                    Button("In a month") { setDue(30) }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Button {
+                    Task { await model.completeTask(task, in: area) }
                 } label: {
-                    Text(task.due.map { "Due \(dueLabel($0))" } ?? "No due date")
-                        .font(Typo.small)
+                    Image(systemName: "circle")
                         .foregroundStyle(Palette.mut)
+                        .frame(minWidth: Metrics.minTouch, minHeight: Metrics.minTouch)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Tick off \(task.title)")
+
+                VStack(alignment: .leading, spacing: 2) {
+                    // A long name wraps instead of being cut off; Return still ends the edit.
+                    TextField("Task", text: $title, axis: .vertical)
+                        .focused($focused)
+                        .submitLabel(.done)
+                        .onChange(of: title) { _, t in
+                            if t.contains("\n") {
+                                title = t.replacingOccurrences(of: "\\s*\\n\\s*", with: " ", options: .regularExpression)
+                                focused = false
+                            }
+                        }
+                    // When it is due, then how far along it is, or the way to break it down: on
+                    // one line where both fit, else on two.
+                    if task.steps.isEmpty && breakingDown {
+                        dueMenu
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) {
+                                dueMenu
+                                Text("·").font(Typo.small).foregroundStyle(Palette.mut).accessibilityHidden(true)
+                                stepsNote
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                dueMenu
+                                stepsNote
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                TermMenu(term: task.term, onPick: setTerm) {
+                    Task { await model.deleteTask(task, in: area) }
+                }
+            }
+            if !task.steps.isEmpty || breakingDown {
+                steps
+            }
+        }
+        // In a list, the line under the row starts at the name (left to itself it starts at
+        // the first plain text it finds, part-way along the due line).
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + Metrics.minTouch + 10 }
+        .sheet(isPresented: $pickingDate) {
+            DueDateSheet(title: task.title, date: task.due.flatMap { CalendarDate.date(from: $0) } ?? Date()) { date in
+                let due = CalendarDate.string(from: date)
+                Task { await model.changeTask(task.id, in: area) { $0.due = due } }
             }
         }
         .onAppear { title = task.title }
         .onChange(of: task.title) { _, t in title = t }
+        // Leaving the field keeps the new name, as Return does.
+        .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+        // The same for a step being typed. Left empty with no steps yet, its line goes away again.
+        .onChange(of: addingStep) { _, isFocused in
+            guard !isFocused else { return }
+            addStep()
+            if task.steps.isEmpty, !addedStep { breakingDown = false }
+        }
+        .onChange(of: task.steps.isEmpty) { _, isEmpty in
+            if !isEmpty {
+                breakingDown = false
+                addedStep = false
+            }
+        }
         .swipeActions {
             Button("Done") { Task { await model.completeTask(task, in: area) } }
                 .tint(Palette.up)
+            Button("Delete", role: .destructive) { Task { await model.deleteTask(task, in: area) } }
         }
+    }
+
+    private var dueMenu: some View {
+        Menu {
+            Button("No due date") { setDue(nil) }
+            Button("Today") { setDue(0) }
+            Button("Tomorrow") { setDue(1) }
+            Button("In a week") { setDue(7) }
+            Button("In two weeks") { setDue(14) }
+            Button("In a month") { setDue(30) }
+            Divider()
+            Button("Pick a date…") { pickingDate = true }
+        } label: {
+            // A menu can give its label a frame a pixel narrower than the text (seen when
+            // the page's add line shows its own menu); tightening fits it in, where it
+            // would otherwise be cut to "No due da…".
+            Text(dueText)
+                .font(Typo.small)
+                .foregroundStyle(Palette.mut)
+                .allowsTightening(true)
+                .multilineTextAlignment(.leading)
+        }
+    }
+
+    /// "1 of 3 done" for a task with steps; for a plain one, the way to give it some.
+    @ViewBuilder private var stepsNote: some View {
+        if let progress = task.progress {
+            Text("\(progress) done")
+                .font(Typo.small)
+                .foregroundStyle(Palette.mut)
+                .accessibilityLabel("\(progress) steps done")
+        } else {
+            Button("Break it down") {
+                breakingDown = true
+            }
+            .buttonStyle(.plain)
+            .font(Typo.small)
+            .foregroundStyle(Palette.mut)
+            .accessibilityHint("Adds smaller steps to it")
+        }
+    }
+
+    /// The smaller steps, under the name, and the line that adds one.
+    private var steps: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(task.steps) { step in
+                StepLine(area: area, task: task, step: step)
+            }
+            HStack(spacing: 2) {
+                Image(systemName: "plus")
+                    .imageScale(.small)
+                    .foregroundStyle(Palette.mut)
+                    .frame(width: Metrics.minTouch, height: Metrics.minTouch)
+                    .accessibilityHidden(true)
+                TextField("Add a smaller step", text: $newStep)
+                    .focused($addingStep)
+                    .submitLabel(.done)
+                    .onSubmit {
+                        // Return adds it and stays for the next one; on an empty line it is done.
+                        let more = !newStep.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        addStep()
+                        if more { addingStep = true }
+                    }
+                    // Straight into the line that "Break it down" brought out.
+                    .task { if breakingDown { addingStep = true } }
+            }
+        }
+        .font(Typo.body)
+        // The ticks start under the name: their touch area reaches back into the indent.
+        .padding(.leading, Metrics.minTouch + 10 - StepLine.tickInset)
     }
 
     private func commit() {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, t != task.title else { title = task.title; return }
-        var changed = task
-        changed.title = t
-        Task { await model.updateTask(changed, in: area) }
+        Task { await model.changeTask(task.id, in: area) { $0.title = t } }
+    }
+
+    private func addStep() {
+        let t = newStep.trimmingCharacters(in: .whitespacesAndNewlines)
+        newStep = ""
+        guard !t.isEmpty else { return }
+        addedStep = true
+        Task { await model.addStep(to: task, in: area, title: t) }
     }
 
     private func setDue(_ days: Int?) {
-        var changed = task
-        changed.due = days.flatMap { Calendar.current.date(byAdding: .day, value: $0, to: Date()) }.map { CalendarDate.string(from: $0) }
-        Task { await model.updateTask(changed, in: area) }
+        let due = days.flatMap { Calendar.current.date(byAdding: .day, value: $0, to: Date()) }.map { CalendarDate.string(from: $0) }
+        Task { await model.changeTask(task.id, in: area) { $0.due = due } }
     }
 
-    private func dueLabel(_ due: String) -> String {
+    /// "Due Fri, Dec 18", and that a medium- or long-term task has come into its two weeks.
+    private var dueText: String {
+        guard let label = task.dueLabel else { return "No due date" }
+        let ranked = task.term != .short && task.ranks(today: CalendarDate.today())
+        return "Due \(label)" + (ranked ? " · ranked now" : "")
+    }
+
+    private func setTerm(_ term: TaskTerm) {
+        Task { await model.changeTask(task.id, in: area) { $0.term = term } }
+    }
+}
+
+/// One of a task's smaller steps: a tick, its name (it can be changed until it is done), and a
+/// menu to move it or take it out. A step that is done stays, ticked and struck through.
+private struct StepLine: View {
+    /// How far the tick's glyph sits inside its touch area.
+    static let tickInset: CGFloat = 13
+
+    @Environment(AppModel.self) private var model
+    let area: Area
+    let task: AreaTask
+    let step: TaskStep
+
+    @State private var title = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let index = task.steps.firstIndex { $0.id == step.id } ?? 0
+        HStack(spacing: 2) {
+            Button {
+                Task { await model.setStep(step, done: !step.done, of: task, in: area) }
+            } label: {
+                Image(systemName: step.done ? "checkmark.circle.fill" : "circle")
+                    .imageScale(.small)
+                    .foregroundStyle(step.done ? Palette.up : Palette.mut)
+                    .frame(width: Metrics.minTouch, height: Metrics.minTouch)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(step.done ? "Untick \(step.title)" : "Tick off \(step.title)")
+
+            if step.done {
+                Text(step.title)
+                    .strikethrough()
+                    .foregroundStyle(Palette.mut)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel("\(step.title), done")
+            } else {
+                TextField("Step", text: $title, axis: .vertical)
+                    .focused($focused)
+                    .submitLabel(.done)
+                    .onChange(of: title) { _, t in
+                        if t.contains("\n") {
+                            title = t.replacingOccurrences(of: "\\s*\\n\\s*", with: " ", options: .regularExpression)
+                            focused = false
+                        }
+                    }
+            }
+
+            Menu {
+                Button { move(by: -1) } label: { Label("Move up", systemImage: "arrow.up") }
+                    .disabled(index == 0)
+                Button { move(by: 1) } label: { Label("Move down", systemImage: "arrow.down") }
+                    .disabled(index >= task.steps.count - 1)
+                Divider()
+                Button(role: .destructive) {
+                    Task { await model.removeStep(step, of: task, in: area) }
+                } label: {
+                    Label("Remove", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .imageScale(.small)
+                    .foregroundStyle(Palette.mut)
+                    .frame(width: Metrics.minTouch, height: Metrics.minTouch, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Move or remove \(step.title)")
+        }
+        .onAppear { title = step.title }
+        .onChange(of: step.title) { _, t in title = t }
+        .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+    }
+
+    private func commit() {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, t != step.title else { title = step.title; return }
+        Task {
+            await model.changeTask(task.id, in: area) { task in
+                if let i = task.steps.firstIndex(where: { $0.id == step.id }) { task.steps[i].title = t }
+            }
+        }
+    }
+
+    private func move(by offset: Int) {
+        Task { await model.changeTask(task.id, in: area) { $0.moveStep(step.id, by: offset) } }
+    }
+}
+
+extension AreaTask {
+    /// "Fri, Dec 18", or "Jun 1, 2027" in another year; nil with no due date.
+    var dueLabel: String? {
+        guard let due else { return nil }
         guard let d = CalendarDate.date(from: due) else { return due }
-        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        return Self.dayLabel(d)
+    }
+
+    /// The day it was ticked off: "Today", "Yesterday", "Fri, Dec 18", or "Jun 1, 2025" in another
+    /// year; nil while it is to do.
+    var doneLabel: String? {
+        guard let d = doneAt.flatMap(ExportCodec.date(fromTimestamp:)) else { return nil }
+        if Calendar.current.isDateInToday(d) { return "Today" }
+        if Calendar.current.isDateInYesterday(d) { return "Yesterday" }
+        return Self.dayLabel(d)
+    }
+
+    static func dayLabel(_ d: Date) -> String {
+        if Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year) {
+            return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        }
+        return d.formatted(.dateTime.day().month(.abbreviated).year())
+    }
+}
+
+/// A task that has been ticked off, in a done list: the tick puts it back among the ones to do,
+/// and the menu can delete it for good.
+struct DoneTaskLine: View {
+    @Environment(AppModel.self) private var model
+    let area: Area
+    let task: AreaTask
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                Task { await model.reopenTask(task, in: area) }
+            } label: {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Palette.up)
+                    .frame(minWidth: Metrics.minTouch, minHeight: Metrics.minTouch)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Put \(task.title) back")
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(task.title)
+                    .foregroundStyle(Palette.ink)
+                    .multilineTextAlignment(.leading)
+                if let done = task.doneLabel {
+                    Text(done == "Today" || done == "Yesterday" ? "Done \(done.lowercased())" : "Done \(done)")
+                        .font(Typo.small)
+                        .foregroundStyle(Palette.mut)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+
+            Menu {
+                Button {
+                    Task { await model.reopenTask(task, in: area) }
+                } label: {
+                    Label("Put back", systemImage: "arrow.uturn.backward")
+                }
+                Divider()
+                Button(role: .destructive) {
+                    Task { await model.deleteTask(task, in: area) }
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .imageScale(.small)
+                    .foregroundStyle(Palette.mut)
+                    .frame(width: Metrics.minTouch, height: Metrics.minTouch, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Put back or delete \(task.title)")
+        }
+        .font(Typo.body)
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + Metrics.minTouch + 10 }
+        .swipeActions {
+            Button("Put back") { Task { await model.reopenTask(task, in: area) } }
+                .tint(Palette.pet)
+            Button("Delete", role: .destructive) { Task { await model.deleteTask(task, in: area) } }
+        }
     }
 }

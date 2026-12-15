@@ -19,7 +19,7 @@ struct TrendsView: View {
                      ?? "Score and importance over time")
                     .font(Typo.section)
                     .foregroundStyle(Palette.ink)
-                legend
+                TrendLegend()
                 if model.checkIns.isEmpty || areas.isEmpty {
                     Text("Trends appear after your first check-in.")
                         .font(Typo.body)
@@ -39,22 +39,6 @@ struct TrendsView: View {
         }
         .refreshable { await model.reload() }
     }
-
-    private var legend: some View {
-        HStack(spacing: 16) {
-            HStack(spacing: 6) {
-                Capsule().fill(Palette.pet).frame(width: 18, height: 3)
-                Text("Score (0–10)")
-            }
-            HStack(spacing: 6) {
-                DashedLine().stroke(Palette.ink, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).frame(width: 18, height: 2)
-                Text("Importance (0–5, same top)")
-            }
-        }
-        .font(Typo.small)
-        .foregroundStyle(Palette.mut)
-        .accessibilityElement(children: .combine)
-    }
 }
 
 private struct DashedLine: Shape {
@@ -73,6 +57,84 @@ private struct TrendPoint: Identifiable {
     let importance: Double
 }
 
+/// One area's score (solid) and importance × 2 (dashed, so 5 reaches the top) over every check-in.
+struct TrendChart: View {
+    @Environment(AppModel.self) private var model
+    let area: Area
+    var height: CGFloat = 100
+
+    var body: some View {
+        let tree = model.tree
+        let points = model.checkIns.compactMap { c -> TrendPoint? in
+            guard let d = CalendarDate.date(from: c.date) else { return nil }
+            return TrendPoint(id: c.id, date: d, score: tree.score(c, area), importance: tree.importance(c, area))
+        }
+        let scored = points.filter { $0.score != nil }
+        Chart {
+            ForEach(points) { p in
+                LineMark(
+                    x: .value("Date", p.date),
+                    y: .value("Value", p.importance * 2),
+                    series: .value("Series", "Importance")
+                )
+                .foregroundStyle(Palette.ink)
+                .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+            }
+            ForEach(scored) { p in
+                LineMark(
+                    x: .value("Date", p.date),
+                    y: .value("Value", p.score ?? 0),
+                    series: .value("Series", "Score")
+                )
+                .foregroundStyle(Palette.pet)
+                .lineStyle(StrokeStyle(lineWidth: 2))
+            }
+            if let last = scored.last {
+                PointMark(x: .value("Date", last.date), y: .value("Value", last.score ?? 0))
+                    .foregroundStyle(Palette.pet)
+                    .symbolSize(30)
+            }
+        }
+        .chartYScale(domain: 0...10)
+        .chartYAxis {
+            AxisMarks(position: .leading, values: [0, 5, 10]) { _ in
+                AxisGridLine().foregroundStyle(Palette.line)
+            }
+        }
+        .chartXAxis(.hidden)
+        .chartLegend(.hidden)
+        .frame(height: height)
+        .accessibilityLabel("\(area.name) score and importance over time")
+        .accessibilityValue(summary(points))
+    }
+
+    private func summary(_ points: [TrendPoint]) -> String {
+        points.map { p in
+            "\(CalendarDate.string(from: p.date)): score \(Format.score(p.score)), importance \(Format.importance(p.importance))"
+        }
+        .joined(separator: "; ")
+    }
+}
+
+/// "▬ Score (0–10)  ┄ Importance (0–5, same top)".
+struct TrendLegend: View {
+    var body: some View {
+        HStack(spacing: 16) {
+            HStack(spacing: 6) {
+                Capsule().fill(Palette.pet).frame(width: 18, height: 3)
+                Text("Score (0–10)")
+            }
+            HStack(spacing: 6) {
+                DashedLine().stroke(Palette.ink, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).frame(width: 18, height: 2)
+                Text("Importance (0–5, same top)")
+            }
+        }
+        .font(Typo.small)
+        .foregroundStyle(Palette.mut)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct TrendCard: View {
     @Environment(AppModel.self) private var model
     let area: Area
@@ -81,11 +143,6 @@ private struct TrendCard: View {
     var body: some View {
         let tree = model.tree
         let latest = model.latest
-        let points = model.checkIns.compactMap { c -> TrendPoint? in
-            guard let d = CalendarDate.date(from: c.date) else { return nil }
-            return TrendPoint(id: c.id, date: d, score: tree.score(c, area), importance: tree.importance(c, area))
-        }
-        let scored = points.filter { $0.score != nil }
         let hasKids = tree.hasKids(area.id)
 
         VStack(alignment: .leading, spacing: 6) {
@@ -105,52 +162,10 @@ private struct TrendCard: View {
                 .font(Typo.small)
                 .foregroundStyle(Palette.mut)
 
-            Chart {
-                ForEach(points) { p in
-                    LineMark(
-                        x: .value("Date", p.date),
-                        y: .value("Value", p.importance * 2),
-                        series: .value("Series", "Importance")
-                    )
-                    .foregroundStyle(Palette.ink)
-                    .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                }
-                ForEach(scored) { p in
-                    LineMark(
-                        x: .value("Date", p.date),
-                        y: .value("Value", p.score ?? 0),
-                        series: .value("Series", "Score")
-                    )
-                    .foregroundStyle(Palette.pet)
-                    .lineStyle(StrokeStyle(lineWidth: 2))
-                }
-                if let last = scored.last {
-                    PointMark(x: .value("Date", last.date), y: .value("Value", last.score ?? 0))
-                        .foregroundStyle(Palette.pet)
-                        .symbolSize(30)
-                }
-            }
-            .chartYScale(domain: 0...10)
-            .chartYAxis {
-                AxisMarks(position: .leading, values: [0, 5, 10]) { _ in
-                    AxisGridLine().foregroundStyle(Palette.line)
-                }
-            }
-            .chartXAxis(.hidden)
-            .chartLegend(.hidden)
-            .frame(height: 100)
-            .accessibilityLabel("\(area.name) score and importance over time")
-            .accessibilityValue(summary(points))
+            TrendChart(area: area)
         }
         .padding(12)
         .background(Palette.pane, in: RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous))
-    }
-
-    private func summary(_ points: [TrendPoint]) -> String {
-        points.map { p in
-            "\(CalendarDate.string(from: p.date)): score \(Format.score(p.score)), importance \(Format.importance(p.importance))"
-        }
-        .joined(separator: "; ")
     }
 }
 

@@ -43,6 +43,8 @@ protocol Backend: AnyObject, Sendable {
     func setFadeDays(id: String, days: Int?) async throws
     /// Which notifications a fading or practice area sends around its due date.
     func setReminders(id: String, reminders: AreaReminders) async throws
+    /// What a 10 looks like for the area, in the person's words ("" for none).
+    func setTen(id: String, text: String) async throws
     /// The area's one-off tasks, replaced as a whole.
     func setTasks(id: String, tasks: [AreaTask]) async throws
     /// Moves an area (with everything under it) to another parent, or to the top level (nil).

@@ -34,6 +34,8 @@ final class AreaRecord {
     var tasksData: Data = Data()
     /// `ExportArea.reminders` as JSON (`AreaReminders`); empty for none.
     var remindersData: Data = Data()
+    /// `ExportArea.ten`.
+    var ten: String = ""
 
     init(_ a: ExportArea) {
         uid = a.id
@@ -52,6 +54,7 @@ final class AreaRecord {
         fadeDays = a.fadeDays
         tasksData = a.tasks.isEmpty ? Data() : ((try? JSONEncoder().encode(a.tasks)) ?? Data())
         remindersData = a.reminders == .none ? Data() : ((try? JSONEncoder().encode(a.reminders)) ?? Data())
+        ten = a.ten
     }
 
     var record: ExportArea {
@@ -61,7 +64,8 @@ final class AreaRecord {
                    kind: AreaKind(rawValue: kind) ?? .score, everyDays: everyDays,
                    doneAt: doneAtList.split(separator: ",").map(String.init), dueMinute: dueMinute, fadeDays: fadeDays,
                    tasks: tasksData.isEmpty ? [] : ((try? JSONDecoder().decode([AreaTask].self, from: tasksData)) ?? []),
-                   reminders: remindersData.isEmpty ? .none : ((try? JSONDecoder().decode(AreaReminders.self, from: remindersData)) ?? .none))
+                   reminders: remindersData.isEmpty ? .none : ((try? JSONDecoder().decode(AreaReminders.self, from: remindersData)) ?? .none),
+                   ten: ten)
     }
 }
 
@@ -142,6 +146,64 @@ enum LocalStore {
         let container = try! ModelContainer(for: schema, configurations: memory)
         return (container, .device, true)
     }
+
+    /// Where the on-device store is kept.
+    static var storeURL: URL {
+        ModelConfiguration("LifeWheel", schema: schema, isStoredInMemoryOnly: false, allowsSave: true, cloudKitDatabase: .none).url
+    }
+
+    /// The store's own files in its folder: "LifeWheel.store" and what SQLite keeps beside it.
+    private static func storeFiles() -> [URL] {
+        let store = storeURL
+        let folder = store.deletingLastPathComponent()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let base = store.lastPathComponent
+        let support = "." + store.deletingPathExtension().lastPathComponent + "_SUPPORT"
+        return names.filter { $0 == base || $0.hasPrefix(base + "-") || $0 == support }
+            .map { folder.appendingPathComponent($0) }
+    }
+
+    /// Moves the store's files into a new "Unreadable <time>" folder beside them (nothing is
+    /// deleted). Returns that folder, or nil if they could not be moved (then nothing has moved).
+    static func setAside(now: Date = Date()) -> URL? {
+        let files = storeFiles()
+        let stamp = ExportCodec.timestamp(now).replacingOccurrences(of: ":", with: "")
+        let folder = storeURL.deletingLastPathComponent().appendingPathComponent("Unreadable " + stamp, isDirectory: true)
+        let fm = FileManager.default
+        var moved: [(from: URL, to: URL)] = []
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            for file in files {
+                let to = folder.appendingPathComponent(file.lastPathComponent)
+                try fm.moveItem(at: file, to: to)
+                moved.append((file, to))
+            }
+            return folder
+        } catch {
+            for m in moved.reversed() { try? fm.moveItem(at: m.to, to: m.from) }
+            return nil
+        }
+    }
+
+    /// Deletes every folder `setAside` has made.
+    static func removeSetAside() {
+        let folder = storeURL.deletingLastPathComponent()
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix("Unreadable ") {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
+    }
+
+    /// Undo of `setAside`: puts the files back where they were.
+    static func putBack(from folder: URL) {
+        let fm = FileManager.default
+        let target = storeURL.deletingLastPathComponent()
+        for name in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] {
+            let to = target.appendingPathComponent(name)
+            try? fm.removeItem(at: to)
+            try? fm.moveItem(at: folder.appendingPathComponent(name), to: to)
+        }
+        try? fm.removeItem(at: folder)
+    }
 }
 
 // MARK: - Backend
@@ -150,16 +212,36 @@ enum LocalStore {
 /// main actor through the container's main context; each operation ends with one `save()`, or a
 /// rollback if anything fails, so it is atomic.
 final class LocalBackend: Backend, @unchecked Sendable {
-    let container: ModelContainer
-    let storage: StorageKind
+    private(set) var container: ModelContainer
+    private(set) var storage: StorageKind
     /// True when the store could not be opened and the app is running on an empty in-memory store.
-    let openFailed: Bool
+    private(set) var openFailed: Bool
+    /// Whether this launch asked for iCloud sync.
+    let wantsCloudKit: Bool
 
     init(cloudKit: Bool) {
+        wantsCloudKit = cloudKit
         let opened = LocalStore.open(cloudKit: cloudKit)
         container = opened.container
         storage = opened.storage
         openFailed = opened.failed
+    }
+
+    /// After the store could not be opened: sets its files aside (see `LocalStore.setAside`) and
+    /// opens a new, empty store in their place, which this backend then uses. Returns false, with
+    /// the files back where they were, if a new store cannot be opened either.
+    @MainActor
+    func startAfresh() -> Bool {
+        guard openFailed, !wantsCloudKit, let aside = LocalStore.setAside() else { return false }
+        let opened = LocalStore.open(cloudKit: false)
+        guard !opened.failed else {
+            LocalStore.putBack(from: aside)
+            return false
+        }
+        container = opened.container
+        storage = opened.storage
+        openFailed = false
+        return true
     }
 
     // MARK: Protocol
@@ -296,6 +378,18 @@ final class LocalBackend: Backend, @unchecked Sendable {
                 let now = Records.now()
                 for r in try Self.fetchAreas(ctx) where r.uid == id {
                     r.remindersData = reminders == .none ? Data() : try JSONEncoder().encode(reminders)
+                    r.updatedAt = now
+                }
+            }
+        }
+    }
+
+    func setTen(id: String, text: String) async throws {
+        try await MainActor.run {
+            try self.transaction { ctx -> Void in
+                let now = Records.now()
+                for r in try Self.fetchAreas(ctx) where r.uid == id {
+                    r.ten = text
                     r.updatedAt = now
                 }
             }

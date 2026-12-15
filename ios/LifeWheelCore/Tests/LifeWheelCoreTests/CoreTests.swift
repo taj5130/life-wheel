@@ -272,6 +272,14 @@ final class LinkTests: XCTestCase {
 final class FadingTests: XCTestCase {
     let day = 86_400.0
 
+    /// A moment in December 2026 by the clock here, which is what decides the day something is
+    /// due on. (The 7th and the 14th are Mondays.)
+    func at(_ d: Int, _ h: Int = 0, _ m: Int = 0) -> Date {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .current
+        return cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: h, minute: m))!
+    }
+
     func testStaysAtTenUntilDueThenFades() {
         XCTAssertEqual(Fading.value(daysSince: 0, every: 7), 10)
         XCTAssertEqual(Fading.value(daysSince: 7, every: 7), 10)
@@ -282,9 +290,6 @@ final class FadingTests: XCTestCase {
     func testDueByATimeOfDay() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = .current
-        func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Date {
-            cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: h, minute: m))!
-        }
         var a = Area(id: "w", parentId: nil, name: "Walk", sortOrder: 0, defaultImportance: 3, kind: .fading,
                      everyDays: 1, dueMinute: 21 * 60)
         // Done Monday morning or late Monday night: due 9 pm Tuesday either way.
@@ -296,15 +301,48 @@ final class FadingTests: XCTestCase {
         XCTAssertEqual(Fading.now(a, at: at(16, 21)), 0)
         XCTAssertEqual(Fading.urgency(a, at: at(15, 21)), 10)
         XCTAssertLessThan(Fading.urgency(a, at: at(15, 9))!, 5)
-        // Without a time, exactly a period after.
+        XCTAssertFalse(a.dueByEndOfDay)
+        XCTAssertEqual(Fading.dueDay(at(15, 21), byEndOfDay: false, calendar: cal), at(15))
+        // Without a time, by the end of that day.
         a.dueMinute = nil
-        XCTAssertEqual(Fading.due(a), at(15, 8))
+        XCTAssertTrue(a.dueByEndOfDay)
+        XCTAssertEqual(Fading.due(a), at(16))
+    }
+
+    func testWithoutATimeItIsDueByTheEndOfTheDay() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .current
+        var a = Area(id: "d", parentId: nil, name: "Dusting", sortOrder: 0, defaultImportance: 3, kind: .fading, everyDays: 7)
+        // Done Monday morning or late Monday night: due by the end of the next Monday either way,
+        // which is the midnight that Monday ends at.
+        XCTAssertEqual(Fading.due(after: at(7, 8), a, calendar: cal), at(15))
+        XCTAssertEqual(Fading.due(after: at(7, 23, 30), a, calendar: cal), at(15))
+        XCTAssertEqual(Fading.dueDay(at(15), byEndOfDay: true, calendar: cal), at(14))
+        a.doneAt = [at(7, 15)]
+        // All of the day it is due it is still at 10, also after the time of day it was done at.
+        XCTAssertEqual(Fading.now(a, at: at(14, 15, 1)), 10)
+        XCTAssertEqual(Fading.now(a, at: at(14, 23, 59)), 10)
+        XCTAssertEqual(Fading.now(a, at: at(15)), 10)
+        // Then it fades, and is at 0 a whole period after that midnight.
+        XCTAssertLessThan(Fading.now(a, at: at(15, 12))!, 10)
+        XCTAssertGreaterThan(Fading.now(a, at: at(15, 12))!, 9.9)
+        XCTAssertEqual(Fading.now(a, at: at(18, 12))!, 7.5, accuracy: 1e-9) // 3.5 days late of 7
+        XCTAssertEqual(Fading.now(a, at: at(22)), 0)
+        // It is at its most pressing at that midnight, not at the time of day it was done at.
+        XCTAssertLessThan(Fading.urgency(a, at: at(14, 15, 1))!, 10)
+        XCTAssertGreaterThan(Fading.urgency(a, at: at(14, 15, 1))!, 7)
+        XCTAssertEqual(Fading.urgency(a, at: at(15)), 10)
+        // Every day: done at any time today, due by the end of tomorrow.
+        a.everyDays = 1
+        XCTAssertEqual(Fading.due(after: at(14, 0, 1), a, calendar: cal), at(16))
+        XCTAssertEqual(Fading.due(after: at(14, 23, 59), a, calendar: cal), at(16))
     }
 
     func testCustomFadeLength() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        // Done on the 1st, every week: due by the end of the 8th. A day after that midnight:
+        let now = at(10)
         var a = Area(id: "w", parentId: nil, name: "Weekly", sortOrder: 0, defaultImportance: 3, kind: .fading,
-                     everyDays: 7, doneAt: [now.addingTimeInterval(-8 * day)])
+                     everyDays: 7, doneAt: [at(1, 10)])
         // A day late: still most of the way up with the default (a week to fade)...
         XCTAssertGreaterThan(Fading.now(a, at: now)!, 9)
         // ...but at 0 when it reaches 0 a day after it's due.
@@ -315,11 +353,14 @@ final class FadingTests: XCTestCase {
     }
 
     func testNowAndAverages() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        // A midnight, so that whole days before it are midnights too.
+        let now = at(20)
         var a = Area(id: "d", parentId: nil, name: "Dusting", sortOrder: 0, defaultImportance: 3, kind: .fading, everyDays: 10)
         XCTAssertNil(Fading.now(a, at: now))
-        // Done 40 and 0 days ago: 10 now, but the month remembers the time it was at 0.
-        a.doneAt = [now.addingTimeInterval(-40 * day), now]
+        // Done at noon 41 days ago, so due by the midnight 30 days ago, and again just now: 10
+        // now, but the month remembers the time it was at 0.
+        a.doneAt = [now.addingTimeInterval(-40.5 * day), now]
+        XCTAssertEqual(Fading.due(after: a.doneAt[0], a), now.addingTimeInterval(-30 * day))
         XCTAssertEqual(Fading.now(a, at: now), 10)
         XCTAssertEqual(Fading.average(a, overDays: 30, at: now)!, 2.3, accuracy: 0.1) // 10 days fading (mean 6.7), 20 at 0
         // Done weekly for a month, every 10 days: always 10.
@@ -328,11 +369,13 @@ final class FadingTests: XCTestCase {
     }
 
     func testFramedWheel() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        // Noon on the 11th. Done at noon 11 days before, every week: due by the midnight three
+        // and a half days ago.
+        let now = at(11, 12)
         let tree = AreaTree([
             Area(id: "s", parentId: nil, name: "Sleep", sortOrder: 0, defaultImportance: 3),
             Area(id: "d", parentId: nil, name: "Dusting", sortOrder: 1, defaultImportance: 3, kind: .fading,
-                 everyDays: 7, doneAt: [now.addingTimeInterval(-10.5 * day)]),
+                 everyDays: 7, doneAt: [now.addingTimeInterval(-11 * day)]),
         ])
         func c(_ date: String, _ s: Double) -> CheckIn {
             CheckIn(id: date, date: date, createdAt: date, items: ["s": CheckInItem(score: s, importance: 3), "d": CheckInItem(score: 2, importance: 3)])
@@ -348,9 +391,11 @@ final class FadingTests: XCTestCase {
     }
 
     func testPracticeKeepsTheRatedSkillAndFadesKeepingUp() throws {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        // Noon on the 11th. Practised at noon 11 days before, every week: due by the midnight
+        // three and a half days ago.
+        let now = at(11, 12)
         var piano = Area(id: "p", parentId: nil, name: "Piano", sortOrder: 0, defaultImportance: 3, kind: .practice,
-                         everyDays: 7, doneAt: [now.addingTimeInterval(-10.5 * day)])
+                         everyDays: 7, doneAt: [now.addingTimeInterval(-11 * day)])
         let checkIn = CheckIn(id: "c", date: "2026-12-10", createdAt: "2026-12-10",
                               items: ["p": CheckInItem(score: 4, importance: 3)])
         var tree = AreaTree([piano])
@@ -371,22 +416,28 @@ final class FadingTests: XCTestCase {
     }
 
     func testUrgencyClimbsSteeplyToTheTopOnTheDueDate() throws {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        // A midnight. Practised at the midnight `d` days before, every 10 days: due by the end of
+        // the tenth day after, which is 11 days after that midnight.
+        let now = at(20)
         func piano(doneDaysAgo d: Double) -> Area {
             Area(id: "p", parentId: nil, name: "Piano", sortOrder: 1, defaultImportance: 3, kind: .practice,
                  everyDays: 10, doneAt: [now.addingTimeInterval(-d * day)])
         }
-        // The curve: nothing just after, little halfway, steep near the end, 10 on the day and after.
+        // The curve: nothing just after, little halfway, steep near the end, 10 when it is due and after.
         XCTAssertEqual(Fading.urgency(piano(doneDaysAgo: 0), at: now)!, 0, accuracy: 1e-9)
         let half = try XCTUnwrap(Fading.urgency(piano(doneDaysAgo: 5), at: now))
-        let eight = try XCTUnwrap(Fading.urgency(piano(doneDaysAgo: 8), at: now))
         let nine = try XCTUnwrap(Fading.urgency(piano(doneDaysAgo: 9), at: now))
+        let ten = try XCTUnwrap(Fading.urgency(piano(doneDaysAgo: 10), at: now))
+        XCTAssertEqual(half, 10 * (pow(2, 5 * 5.0 / 11) - 1) / 31, accuracy: 1e-9) // 5 of the 11 days
         XCTAssertLessThan(half, 2)
         let first = try XCTUnwrap(Fading.urgency(piano(doneDaysAgo: 1), at: now))
         // Each day climbs more than the one before: the last day more than the one before it, far more than the first.
-        XCTAssertGreaterThan(10 - nine, nine - eight)
-        XCTAssertGreaterThan(nine - eight, 5 * first)
-        XCTAssertEqual(Fading.urgency(piano(doneDaysAgo: 10), at: now), 10)
+        XCTAssertGreaterThan(10 - ten, ten - nine)
+        XCTAssertGreaterThan(ten - nine, 5 * first)
+        // As the day it is due begins it is well up the list already, and at the top by the end of it.
+        XCTAssertGreaterThan(ten, 7)
+        XCTAssertLessThan(ten, 10)
+        XCTAssertEqual(Fading.urgency(piano(doneDaysAgo: 11), at: now), 10)
         XCTAssertEqual(Fading.urgency(piano(doneDaysAgo: 15), at: now), 10)
         XCTAssertNil(Fading.urgency(Area(id: "s", parentId: nil, name: "Sleep", sortOrder: 0, defaultImportance: 3), at: now))
 
@@ -401,10 +452,53 @@ final class FadingTests: XCTestCase {
         let early = ranking(doneDaysAgo: 2)
         XCTAssertEqual(early.map(\.areaId), ["s", "p"])
         XCTAssertEqual(early[1].priority, 6, accuracy: 1e-9) // the skill's gap wins while urgency is low
-        let due = ranking(doneDaysAgo: 10)
+        let due = ranking(doneDaysAgo: 11)
         XCTAssertEqual(due.map(\.areaId), ["p", "s"])
         XCTAssertEqual(due[0].priority, 30) // importance × 10: as high as this importance goes
         XCTAssertTrue(due[0].hot)
+    }
+
+    func testNewCheckInFollowsFadingAreas() throws {
+        let cal = Calendar.current
+        let now = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 15)))
+        let dusting = Area(id: "d", parentId: nil, name: "Dusting", sortOrder: 0, defaultImportance: 3, kind: .fading,
+                           everyDays: 4, doneAt: [now.addingTimeInterval(-20 * day), now.addingTimeInterval(-1 * day)])
+        let dentist = Area(id: "n", parentId: nil, name: "Dentist", sortOrder: 1, defaultImportance: 3, kind: .fading, everyDays: 180)
+        let sleep = Area(id: "s", parentId: nil, name: "Sleep", sortOrder: 2, defaultImportance: 3)
+        let tree = AreaTree([dusting, dentist, sleep])
+        let base = CheckIn(id: "c", date: "2026-12-01", createdAt: "2026-12-01T12:00:00Z", items: [
+            "d": CheckInItem(score: 3, importance: 3), "n": CheckInItem(score: 6, importance: 3),
+            "s": CheckInItem(score: 7, importance: 3),
+        ])
+        var d = CheckInDraft.new(tree: tree, base: base, date: "2026-12-14", now: now)
+        // Done yesterday, every 4 days: at 10. Never done: nothing to follow, so the last rating stands.
+        XCTAssertEqual(d.scores["d"], 10)
+        XCTAssertEqual(d.scores["n"], 6)
+        XCTAssertTrue(d.followsFading(dusting, now: now))
+        XCTAssertFalse(d.followsFading(dentist, now: now))
+        XCTAssertFalse(d.followsFading(sleep, now: now))
+        // It is not rated: whatever is put there, following sets it back. Rated areas are left alone.
+        d.scores["d"] = 2
+        d.scores["s"] = 4
+        d.followFading(tree: tree, now: now)
+        XCTAssertEqual(d.scores["d"], 10)
+        XCTAssertEqual(d.scores["s"], 4)
+        // Dated a week back it records that day: then it was last done 13 days before, long faded.
+        d.date = "2026-12-07"
+        d.followFading(tree: tree, now: now)
+        XCTAssertEqual(d.scores["d"], 0)
+        // Dated before it was ever done, there is nothing to follow.
+        d.date = "2026-11-01"
+        XCTAssertFalse(d.followsFading(dusting, now: now))
+        // A later date still records now.
+        d.date = "2026-12-20"
+        d.followFading(tree: tree, now: now)
+        XCTAssertEqual(d.scores["d"], 10)
+        // An edit of a saved check-in keeps what was saved that day.
+        var e = CheckInDraft.editing(tree: tree, checkIn: base)
+        e.followFading(tree: tree, now: now)
+        XCTAssertEqual(e.scores["d"], 3)
+        XCTAssertFalse(e.followsFading(dusting, now: now))
     }
 
     func testFadingAreaRoundTripsAndStartsDrafts() throws {
@@ -417,9 +511,105 @@ final class FadingTests: XCTestCase {
         XCTAssertEqual(back.everyDays, 4)
         XCTAssertEqual(back.doneAt, [t])
         let tree = AreaTree([back.area])
-        let six = back.area.doneAt[0].addingTimeInterval(6 * day)
-        let d = CheckInDraft.new(tree: tree, base: nil, date: "2026-12-07", now: six)
+        // Whatever day that was here, it is due by the end of the day four days on.
+        let due = Fading.due(after: back.area.doneAt[0], back.area)
+        let late = due.addingTimeInterval(2 * day)
+        let d = CheckInDraft.new(tree: tree, base: nil, date: CalendarDate.string(from: late), now: late)
         XCTAssertEqual(d.scores["d"], 8) // 2 days late of 4: 10 × (1 − 0.25) = 7.5, rounded
+    }
+
+    func testRemindersAndTenRoundTrip() throws {
+        let t = "2026-12-01T09:00:00.000Z"
+        let reminders = AreaReminders(before: true, beforeMinutes: 180, atDue: true, after: false, afterMinutes: 60)
+        let rec = ExportArea(id: "p", parentId: nil, name: "Piano", sortOrder: 0, defaultImportance: 4, archivedAt: nil,
+                             createdAt: t, updatedAt: t, kind: .practice, everyDays: 2, doneAt: [t],
+                             reminders: reminders, ten: "Play a whole piece from memory, most days.")
+        let plain = ExportArea(id: "m", parentId: nil, name: "Money", sortOrder: 1, defaultImportance: 3, archivedAt: nil,
+                               createdAt: t, updatedAt: t, ten: "  Six months saved.\n ")
+        let text = ExportCodec.encodeString(ExportFile(exportedAt: t, areas: [rec, plain], checkIns: []))
+        let back = try ExportCodec.decode(Data(text.utf8)).areas
+        XCTAssertEqual(back[0].ten, "Play a whole piece from memory, most days.")
+        XCTAssertEqual(back[0].area.ten, back[0].ten)
+        XCTAssertTrue(back[0].reminders.before)
+        XCTAssertEqual(back[0].reminders.beforeMinutes, 180)
+        XCTAssertTrue(back[0].reminders.atDue)
+        XCTAssertFalse(back[0].reminders.after)
+        // Trimmed on the way in; an area with nothing set writes neither key.
+        XCTAssertEqual(back[1].ten, "Six months saved.")
+        XCTAssertEqual(back[1].reminders, .none)
+        let bare = ExportArea(id: "x", parentId: nil, name: "Bare", sortOrder: 0, defaultImportance: 3, archivedAt: nil,
+                              createdAt: t, updatedAt: t)
+        let bareText = ExportCodec.encodeString(ExportFile(exportedAt: t, areas: [bare], checkIns: []))
+        XCTAssertFalse(bareText.contains("\"ten\""))
+        XCTAssertFalse(bareText.contains("\"reminders\""))
+        // The moments around a due date, earliest first.
+        let due = Date(timeIntervalSince1970: 1_800_000_000)
+        let all = AreaReminders(before: true, beforeMinutes: 60, atDue: true, after: true, afterMinutes: 1440)
+        XCTAssertEqual(all.moments(due: due, byEndOfDay: false).map(\.date), [due.addingTimeInterval(-3600), due, due.addingTimeInterval(86_400)])
+    }
+
+    func testRemindersForAnAreaDueByTheEndOfTheDay() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .current
+        // Due by the end of Monday the 14th: the midnight it ends at.
+        let due = at(15)
+        var r = AreaReminders(before: true, beforeMinutes: 2880, atDue: true, after: true, afterMinutes: 1440)
+        // At 9 in the morning unless told otherwise: two days before, on the day, the day after.
+        XCTAssertEqual(r.moments(due: due, byEndOfDay: true, calendar: cal).map(\.date), [at(12, 9), at(14, 9), at(15, 9)])
+        XCTAssertEqual(r.moments(due: due, byEndOfDay: true, calendar: cal).map(\.moment), [.before, .due, .after])
+        // At the time of day chosen.
+        r.minute = 18 * 60 + 30
+        XCTAssertEqual(r.moments(due: due, byEndOfDay: true, calendar: cal).map(\.date), [at(12, 18, 30), at(14, 18, 30), at(15, 18, 30)])
+        // A length shorter than a day, kept from when the area had a time of day, counts as a day.
+        r.beforeMinutes = 60
+        r.afterMinutes = 15
+        XCTAssertEqual(r.moments(due: due, byEndOfDay: true, calendar: cal).map(\.date), [at(13, 18, 30), at(14, 18, 30), at(15, 18, 30)])
+        XCTAssertEqual([15, 720, 1440, 2160, 2880, 4320, 7200, 10080, 20160].map(AreaReminders.days), [1, 1, 1, 1, 2, 3, 3, 7, 7])
+        // With a time of day the same reminders are around that time, to the minute.
+        let timed = at(14, 21)
+        XCTAssertEqual(r.moments(due: timed, byEndOfDay: false, calendar: cal).map(\.date),
+                       [timed.addingTimeInterval(-3600), timed, timed.addingTimeInterval(900)])
+        // Only the ones that are on.
+        XCTAssertTrue(AreaReminders.none.moments(due: due, byEndOfDay: true, calendar: cal).isEmpty)
+        XCTAssertEqual(AreaReminders(atDue: true).moments(due: due, byEndOfDay: true, calendar: cal).map(\.date), [at(14, 9)])
+
+        // What was saved before there was a time of day still reads, at the usual time.
+        let old = Data(#"{"before":true,"beforeMinutes":180,"atDue":true,"after":false,"afterMinutes":60}"#.utf8)
+        let read = try JSONDecoder().decode(AreaReminders.self, from: old)
+        XCTAssertEqual(read, AreaReminders(before: true, beforeMinutes: 180, atDue: true, after: false, afterMinutes: 60))
+        XCTAssertEqual(read.minute, AreaReminders.defaultMinute)
+        var kept = read
+        kept.minute = 7 * 60
+        XCTAssertEqual(try JSONDecoder().decode(AreaReminders.self, from: JSONEncoder().encode(kept)), kept)
+
+        // In an export the time of day is written when it is not the usual one, and one that is
+        // not a time of day is left out on the way in.
+        let t = "2026-12-01T09:00:00.000Z"
+        func text(_ reminders: AreaReminders) -> String {
+            let rec = ExportArea(id: "d", parentId: nil, name: "Dusting", sortOrder: 0, defaultImportance: 3, archivedAt: nil,
+                                 createdAt: t, updatedAt: t, kind: .fading, everyDays: 7, doneAt: [t], reminders: reminders)
+            return ExportCodec.encodeString(ExportFile(exportedAt: t, areas: [rec], checkIns: []))
+        }
+        func back(_ text: String) throws -> AreaReminders { try ExportCodec.decode(Data(text.utf8)).areas[0].reminders }
+        XCTAssertFalse(text(AreaReminders(atDue: true)).contains("\"minute\""))
+        XCTAssertEqual(try back(text(AreaReminders(atDue: true))), AreaReminders(atDue: true))
+        let evening = AreaReminders(atDue: true, minute: 19 * 60)
+        XCTAssertTrue(text(evening).contains("\"minute\""))
+        XCTAssertEqual(try back(text(evening)), evening)
+        XCTAssertEqual(try back(text(evening).replacingOccurrences(of: "1140", with: "5000")), AreaReminders(atDue: true))
+    }
+
+    func testTenOneLineJoinsLinesAndDropsListMarks() {
+        func area(_ ten: String) -> Area {
+            Area(id: "a", parentId: nil, name: "Sleep", sortOrder: 0, defaultImportance: 3, ten: ten)
+        }
+        XCTAssertEqual(area("").tenOneLine, "")
+        XCTAssertEqual(area("Eight hours most nights.").tenOneLine, "Eight hours most nights.")
+        XCTAssertEqual(area("- Eight hours\n- Asleep by 11\n\n• No phone in bed").tenOneLine,
+                       "Eight hours · Asleep by 11 · No phone in bed")
+        XCTAssertEqual(area("I wake up rested.\nNo alarm needed").tenOneLine, "I wake up rested. No alarm needed")
+        // A dash inside a line is not a list mark.
+        XCTAssertEqual(area("Well-rested - most days").tenOneLine, "Well-rested - most days")
     }
 
     func testKeepingDropsOtherLeavesAndEmptiedBranches() throws {
@@ -435,5 +625,88 @@ final class FadingTests: XCTestCase {
         XCTAssertEqual(tasks.level(nil).map(\.id), ["h"])
         let rated = tree.keeping { $0.kind != .fading }
         XCTAssertEqual(Set(rated.areas.map(\.id)), ["h", "c", "w", "f"])
+    }
+}
+
+final class BackupTests: XCTestCase {
+    func testNames() throws {
+        let date = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 15, minute: 30, second: 12)))
+        // A day's backup has the name of a manual export.
+        XCTAssertEqual(BackupFiles.daily(date).fileName, "life-wheel-2026-12-14.json")
+        XCTAssertEqual(BackupFiles.daily(date).fileName, ExportCodec.fileName(for: date))
+        XCTAssertEqual(BackupFiles.second(date).fileName, "life-wheel-2026-12-14-2.json")
+        let copy = BackupFiles.copy(.beforeImport, at: date)
+        XCTAssertEqual(copy.fileName, "life-wheel-2026-12-14-153012-before-import.json")
+        XCTAssertEqual(BackupFiles.parse(copy.fileName), copy)
+        XCTAssertEqual(BackupFiles.parse(copy.fileName)?.moment, .beforeImport)
+        for moment in BackupFiles.Moment.allCases {
+            XCTAssertEqual(BackupFiles.parse(BackupFiles.copy(moment, at: date).fileName)?.moment, moment)
+        }
+        XCTAssertEqual(BackupFiles.parse("life-wheel-2026-12-14.json"), BackupFiles.Name(day: "2026-12-14"))
+        XCTAssertNil(BackupFiles.parse("life-wheel-2026-12-14.json")?.moment)
+        XCTAssertNil(BackupFiles.parse("life-wheel-2026-12-14-2.json")?.moment)
+        XCTAssertNil(BackupFiles.parse("life-wheel-2026-12-14-153012-something-else.json")?.moment)
+        for other in ["notes.json", "life-wheel-2026-12-14.txt", "life-wheel-.json", "life-wheel-2026-12-14-.json",
+                      "life-wheel-20261214.json", "life-wheel-2026-12-14 copy.json", "Life-wheel-2026-12-14.json",
+                      "life-wheel-2026-12-1x.json"] {
+            XCTAssertNil(BackupFiles.parse(other), other)
+        }
+    }
+
+    func testExpiredKeepsTheLatestDaysThatHaveABackup() {
+        // Sixteen days with a backup (the 1st to the 18th, none on the 5th and 6th), newest last.
+        let days = (1...18).filter { $0 != 5 && $0 != 6 }.map { String(format: "2026-12-%02d", $0) }
+        var files = days.map { "life-wheel-\($0).json" }
+        files += ["life-wheel-2026-12-01-090000-before-import.json", "life-wheel-2026-12-18-2.json",
+                  "life-wheel-2026-12-18-101500-before-restore.json", "notes.txt", "life-wheel-old.json"]
+        let gone = Set(BackupFiles.expired(files))
+        // The two oldest days go, with everything of theirs; other files are never touched.
+        XCTAssertEqual(gone, ["life-wheel-2026-12-01.json", "life-wheel-2026-12-01-090000-before-import.json",
+                              "life-wheel-2026-12-02.json"])
+        XCTAssertEqual(BackupFiles.expired(files, keepDays: 100), [])
+        XCTAssertEqual(Set(BackupFiles.expired(files, keepDays: 1)).count, 15 + 1)
+    }
+
+    func testReproducesItsOwnFilesButNotOnesWithMore() throws {
+        let t = "2026-12-01T09:00:00Z"
+        let areas = [
+            ExportArea(id: "h", parentId: nil, name: "Home", sortOrder: 0, defaultImportance: 4, archivedAt: nil, createdAt: t, updatedAt: t,
+                       ten: "Tidy enough that friends can drop in.\nNothing waiting to be fixed."),
+            ExportArea(id: "d", parentId: "h", name: "Dusting", sortOrder: 0, defaultImportance: 3, archivedAt: nil, createdAt: t, updatedAt: t,
+                       alsoUnder: ["w"], kind: .fading, everyDays: 7, doneAt: [t, "2026-12-08T10:30:00Z"], dueMinute: 1260, fadeDays: 3,
+                       tasks: [AreaTask(id: "t1", title: "Buy a duster", due: "2026-12-20"), AreaTask(id: "t2", title: "Someday", due: nil)],
+                       reminders: AreaReminders(before: true, beforeMinutes: 60, atDue: true, after: true, afterMinutes: 1440)),
+            ExportArea(id: "p", parentId: "h", name: "Piano", sortOrder: 1, defaultImportance: 2, archivedAt: nil, createdAt: t, updatedAt: t,
+                       kind: .practice, everyDays: 2, doneAt: [t]),
+            ExportArea(id: "w", parentId: nil, name: "Work", sortOrder: 1, defaultImportance: 5, archivedAt: nil, createdAt: t, updatedAt: t),
+            ExportArea(id: "x", parentId: nil, name: "Gone", sortOrder: 2, defaultImportance: 1, archivedAt: t, createdAt: t, updatedAt: t),
+        ]
+        let checkIn = ExportCheckIn(id: "c1", date: "2026-12-10", reflection: "A good week.", createdAt: t, updatedAt: t, items: [
+            ExportItem(areaId: "h", score: nil, importance: 3, note: "Spring clean"),
+            ExportItem(areaId: "d", score: 7, importance: 3, note: nil),
+            ExportItem(areaId: "p", score: 4, importance: 2, note: nil),
+            ExportItem(areaId: "w", score: 6, importance: 5, note: nil),
+        ])
+        let file = ExportFile(exportedAt: "2026-12-14T15:30:12Z", areas: areas, checkIns: [checkIn])
+        let data = ExportCodec.encode(file)
+        XCTAssertTrue(ExportCodec.reproduces(data))
+        XCTAssertFalse(ExportCodec.reproduces(Data("not json".utf8)))
+        // A newer version of the app added a field: reading it and writing it back would lose that.
+        let text = try XCTUnwrap(String(data: data, encoding: .utf8))
+        let newer = text.replacingOccurrences(of: "\"name\": \"Work\",", with: "\"name\": \"Work\",\n      \"mood\": \"calm\",")
+        XCTAssertNotEqual(newer, text)
+        XCTAssertNoThrow(try ExportCodec.decode(Data(newer.utf8)))
+        XCTAssertFalse(ExportCodec.reproduces(Data(newer.utf8)))
+
+        // Unchanged whatever the time of the export; changed as soon as anything in it is.
+        var later = file
+        later.exportedAt = "2026-12-14T18:00:00Z"
+        XCTAssertTrue(ExportCodec.isUnchanged(later, from: data))
+        later.areas[3].name = "Work & career"
+        XCTAssertFalse(ExportCodec.isUnchanged(later, from: data))
+        // In another order (as the store hands the records over) it is still the same data.
+        var shuffled = file
+        shuffled.areas.reverse()
+        XCTAssertTrue(ExportCodec.isUnchanged(shuffled, from: data))
     }
 }

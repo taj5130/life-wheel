@@ -126,6 +126,16 @@ final class DemoBackend: Backend, @unchecked Sendable {
         }
     }
 
+    func setTen(id: String, text: String) async throws {
+        let now = Records.now()
+        locked {
+            if let i = self.areas.firstIndex(where: { $0.id == id }) {
+                self.areas[i].ten = text
+                self.areas[i].updatedAt = now
+            }
+        }
+    }
+
     func setTasks(id: String, tasks: [AreaTask]) async throws {
         let now = Records.now()
         locked {
@@ -236,7 +246,7 @@ final class DemoBackend: Backend, @unchecked Sendable {
             ExportArea(id: id, parentId: parent, name: name, sortOrder: order, defaultImportance: imp,
                        archivedAt: nil, createdAt: created, updatedAt: created)
         }
-        let areas = [
+        var areas = [
             a("health", nil, "Health & body", 0, 5),
             a("sleep", "health", "Sleep", 0, 5),
             a("bed", "sleep", "Consistent bedtime", 0, 3),
@@ -254,6 +264,12 @@ final class DemoBackend: Backend, @unchecked Sendable {
             a("learn", nil, "Growth & learning", 6, 3),
             a("home", nil, "Home & surroundings", 7, 2),
         ]
+        let tens = [
+            "bed": "In bed by 10:30 on work nights, lights out by 11, and up without snoozing.",
+            "love": "We talk properly every day, and one evening a week is just ours.",
+            "money": "Six months of costs saved, and no surprises at the end of the month.",
+        ]
+        for i in areas.indices { areas[i].ten = tens[areas[i].id] ?? "" }
         // Top-level importance: health, work, money, love, fam, fun, learn, home.
         let tops = ["health", "work", "money", "love", "fam", "fun", "learn", "home"]
         let rows: [(days: Int, importance: [Int], scores: [String: Int], reflection: String, note: (String, String)?)] = [

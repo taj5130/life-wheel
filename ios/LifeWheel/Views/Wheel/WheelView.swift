@@ -13,6 +13,8 @@ struct WheelView: View {
     /// The way down to the level shown, top level first (empty = all areas).
     let route: [String]
     var onDrill: ((String?) -> Void)?
+    /// Called with a wedge that has no sub-areas when it is tapped (see `onOpen`).
+    private var openAction: ((String) -> Void)?
     /// False draws the wheel alone, filling the frame (the colour preview in Data).
     var showLabels = true
 
@@ -34,6 +36,13 @@ struct WheelView: View {
         self.showLabels = showLabels
         self.onDrill = onDrill
         _settled = State(initialValue: route)
+    }
+
+    /// Tapping a wedge that has no sub-areas calls `action` with its area.
+    func onOpen(_ action: @escaping (String) -> Void) -> WheelView {
+        var copy = self
+        copy.openAction = action
+        return copy
     }
 
     /// One level, reached by its own parents.
@@ -70,10 +79,10 @@ struct WheelView: View {
                 ForEach(layout.wedges) { wedge in
                     Rectangle()
                         .accessibilityLabel(wedgeDescription(wedge))
-                        .accessibilityAddTraits(wedge.hasKids ? .isButton : [])
-                        .accessibilityHint(wedge.hasKids ? "Shows its sub-areas" : "")
+                        .accessibilityAddTraits(wedge.hasKids || openAction != nil ? .isButton : [])
+                        .accessibilityHint(wedge.hasKids ? "Shows its sub-areas" : openAction != nil ? "Opens it" : "")
                         .accessibilityAction {
-                            if wedge.hasKids { onDrill?(wedge.areaId) }
+                            if wedge.hasKids { onDrill?(wedge.areaId) } else { openAction?(wedge.areaId) }
                         }
                 }
             }
@@ -138,8 +147,8 @@ struct WheelView: View {
             let x = Double(location.x), y = Double(location.y)
             if scope != nil, hypot(x - layout.cx, y - layout.cy) <= layout.r0 {
                 onDrill?(parent) // the centre: back up a level
-            } else if let wedge = layout.hitTest(x: x, y: y), wedge.hasKids {
-                onDrill?(wedge.areaId)
+            } else if let wedge = layout.hitTest(x: x, y: y) {
+                if wedge.hasKids { onDrill?(wedge.areaId) } else { openAction?(wedge.areaId) }
             }
         }
     }

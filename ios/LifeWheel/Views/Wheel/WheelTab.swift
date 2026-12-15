@@ -7,15 +7,14 @@ struct WheelTab: View {
     @Environment(AppModel.self) private var model
     @AppStorage("focusFilter") private var filter: FocusFilter = .all
     @AppStorage("focusFilterWheel") private var wheelRest: FocusFilterWheel = .dimmed
+    @State private var addingTask = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if let problem = model.storeProblem {
-                        Banner {
-                            Text(problem).foregroundStyle(Palette.acc)
-                        }
+                        StoreProblemBanner(problem: problem)
                     }
                     if let error = model.loadError {
                         ErrorBanner(text: error) { Task { await model.reload() } }
@@ -36,6 +35,19 @@ struct WheelTab: View {
             .navigationTitle("Life Wheel")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // A task for any area, from where the wheel is.
+                if model.hasLoaded, !model.tree.areas.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            addingTask = true
+                        } label: {
+                            Image(systemName: "plus")
+                                .imageScale(.large)
+                                .frame(minWidth: Metrics.minTouch, minHeight: Metrics.minTouch)
+                        }
+                        .accessibilityLabel("New task")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         model.showData = true
@@ -46,6 +58,9 @@ struct WheelTab: View {
                     }
                     .accessibilityLabel("Data")
                 }
+            }
+            .sheet(isPresented: $addingTask) {
+                QuickAddSheet(scope: model.wheelScope)
             }
             .refreshable { await model.reload() }
         }
@@ -84,6 +99,7 @@ struct WheelTab: View {
 
         // Shown at the top level too ("All areas"), so opening an area doesn't push the wheel down.
         LevelTrail(tree: model.tree, route: model.wheelRoute) { model.wheelScope = $0 }
+            .onInfo { model.areaPageId = $0.id }
 
         // The wheel follows the filter on Where to focus, worked out the same way as there.
         let rows = model.tree.focus(c, prev, scope: scope)
@@ -99,6 +115,7 @@ struct WheelTab: View {
         WheelView(tree: wheelTree, checkIn: c, previous: prev, route: model.wheelRoute) { id in
             withAnimation(.easeInOut(duration: 0.2)) { model.wheelScope = id }
         }
+        .onOpen { model.areaPageId = $0 }
         .environment(\.wheelDimmed, filtering && !hiding ? left : [])
         .frame(maxWidth: .infinity)
         if filtering {
@@ -260,6 +277,15 @@ struct LevelTrail: View {
     /// The areas from the top level down to the open one.
     let path: [Area]
     let onSelect: (String?) -> Void
+    /// Shows an info button after the open area (see `onInfo`).
+    private var infoAction: ((Area) -> Void)?
+
+    /// Adds an info button after the open area's name, calling `action` with that area.
+    func onInfo(_ action: @escaping (Area) -> Void) -> LevelTrail {
+        var copy = self
+        copy.infoAction = action
+        return copy
+    }
 
     /// The open area by its own parents.
     init(tree: AreaTree, scope: String?, onSelect: @escaping (String?) -> Void) {
@@ -289,6 +315,15 @@ struct LevelTrail: View {
                     if index == path.count - 1 {
                         Text(area.name).fontWeight(.semibold).foregroundStyle(Palette.ink)
                             .accessibilityAddTraits(.isHeader)
+                        if let infoAction {
+                            Button { infoAction(area) } label: {
+                                Image(systemName: "info.circle")
+                                    .frame(minWidth: Metrics.minTouch, minHeight: Metrics.minTouch)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Open \(area.name)")
+                            .accessibilityHint("What a 10 looks like, next steps and how it has moved")
+                        }
                     } else {
                         Button(area.name) { onSelect(area.id) }
                             .frame(minHeight: Metrics.minTouch)
@@ -299,6 +334,50 @@ struct LevelTrail: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Wheel level")
+    }
+}
+
+/// The saved data could not be opened: says so, and offers to start again from the latest
+/// automatic backup when there is one.
+private struct StoreProblemBanner: View {
+    @Environment(AppModel.self) private var model
+    let problem: String
+    @State private var showConfirm = false
+    @State private var busy = false
+
+    var body: some View {
+        let backup = model.backupToStartAgainFrom
+        Banner {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(problem).foregroundStyle(Palette.acc)
+                if let backup {
+                    Text("Your latest backup is from \(backup.title).")
+                        .font(Typo.small)
+                        .foregroundStyle(Palette.mut)
+                    Button {
+                        showConfirm = true
+                    } label: {
+                        if busy { ProgressView() } else { Text("Restore that backup…") }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(busy)
+                }
+            }
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .alert("Start again from your backup?", isPresented: $showConfirm, presenting: backup) { backup in
+            Button("Restore backup") {
+                busy = true
+                Task {
+                    _ = await model.startAgain(from: backup)
+                    busy = false
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { backup in
+            Text("The backup from \(backup.title) has \(backup.contents ?? "your data"). The data that can't be opened is set aside on this iPhone, not deleted.\n\nIf this started right after a different version of the app was installed, installing your usual version again may fix it without restoring.")
+        }
     }
 }
 

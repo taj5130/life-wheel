@@ -27,16 +27,19 @@ public struct ExportArea: Hashable, Sendable {
     public var dueMinute: Int?
     /// Days from due to 0 (see `Area.fadeDays`); written when set.
     public var fadeDays: Int?
-    /// One-off tasks; written when there are any.
+    /// One-off tasks, the ones ticked off included; written when there are any.
     public var tasks: [AreaTask]
-    /// Notifications around its due date (see `Area.reminders`); the ones that are on are written.
+    /// Notifications around its due date (see `Area.reminders`); the ones that are on are
+    /// written, with their time of day when it is not the usual one.
     public var reminders: AreaReminders
+    /// What a 10 looks like (see `Area.ten`); written when there is any.
+    public var ten: String
 
     public init(id: String, parentId: String?, name: String, sortOrder: Int, defaultImportance: Int,
                 archivedAt: String?, createdAt: String, updatedAt: String, alsoUnder: [String] = [],
                 kind: AreaKind = .score, everyDays: Int = Int(Fading.defaultEvery), doneAt: [String] = [],
                 dueMinute: Int? = nil, fadeDays: Int? = nil, tasks: [AreaTask] = [],
-                reminders: AreaReminders = .none) {
+                reminders: AreaReminders = .none, ten: String = "") {
         self.id = id
         self.parentId = parentId
         self.name = name
@@ -53,13 +56,14 @@ public struct ExportArea: Hashable, Sendable {
         self.fadeDays = fadeDays
         self.tasks = tasks
         self.reminders = reminders
+        self.ten = ten
     }
 
     /// The in-memory shape used for scoring.
     public var area: Area {
         Area(id: id, parentId: parentId, name: name, sortOrder: sortOrder,
              defaultImportance: defaultImportance, archived: archivedAt != nil, alsoUnder: alsoUnder,
-             kind: kind, everyDays: Double(everyDays), doneAt: doneAt.compactMap(ExportCodec.date(fromTimestamp:)).sorted(), dueMinute: dueMinute, fadeDays: fadeDays.map(Double.init), tasks: tasks, reminders: reminders)
+             kind: kind, everyDays: Double(everyDays), doneAt: doneAt.compactMap(ExportCodec.date(fromTimestamp:)).sorted(), dueMinute: dueMinute, fadeDays: fadeDays.map(Double.init), tasks: tasks, reminders: reminders, ten: ten)
     }
 }
 
@@ -283,6 +287,15 @@ public enum ExportCodec {
             pairs.append(("tasks", .array(a.tasks.map { t in
                 var o: [(String, Out)] = [("id", .string(t.id)), ("title", .string(t.title))]
                 if let due = t.due { o.append(("due", .string(due))) }
+                if t.term != .short { o.append(("term", .string(t.term.rawValue))) }
+                if !t.steps.isEmpty {
+                    o.append(("steps", .array(t.steps.map { s in
+                        var step: [(String, Out)] = [("id", .string(s.id)), ("title", .string(s.title))]
+                        if let at = s.doneAt { step.append(("doneAt", .string(at))) }
+                        return .object(step)
+                    })))
+                }
+                if let at = t.doneAt { o.append(("doneAt", .string(at))) }
                 return .object(o)
             })))
         }
@@ -291,8 +304,10 @@ public enum ExportCodec {
             if a.reminders.before { o.append(("beforeMinutes", .int(a.reminders.beforeMinutes))) }
             if a.reminders.atDue { o.append(("atDue", .int(1))) }
             if a.reminders.after { o.append(("afterMinutes", .int(a.reminders.afterMinutes))) }
+            if a.reminders.minute != AreaReminders.defaultMinute { o.append(("minute", .int(a.reminders.minute))) }
             pairs.append(("reminders", .object(o)))
         }
+        if !a.ten.isEmpty { pairs.append(("ten", .string(a.ten))) }
         return .object(pairs)
     }
 
@@ -535,7 +550,8 @@ public enum ExportCodec {
                 dueMinute: integer(o["dueMinute"]).flatMap { (0..<1440).contains($0) ? $0 : nil },
                 fadeDays: integer(o["fadeDays"]).map { max(1, min(3650, $0)) },
                 tasks: tasks(o["tasks"]),
-                reminders: reminders(o["reminders"])
+                reminders: reminders(o["reminders"]),
+                ten: string(o["ten"]).map(Area.cleanTen) ?? ""
             ))
         }
         var checkIns: [ExportCheckIn] = []
@@ -604,16 +620,29 @@ public enum ExportCodec {
         if let m = minutes("beforeMinutes") { r.before = true; r.beforeMinutes = m }
         if integer(o["atDue"]) == 1 { r.atDue = true }
         if let m = minutes("afterMinutes") { r.after = true; r.afterMinutes = m }
+        if let m = integer(o["minute"]), (0..<1440).contains(m) { r.minute = m }
         return r
     }
 
-    /// Lenient: tasks without an id or title are dropped, and a due date that is not a date is ignored.
+    /// Lenient: tasks and steps without an id or title are dropped, a due date that is not a date
+    /// and a `doneAt` that is not a timestamp are ignored, and a task with no term, or one this
+    /// version does not know, is short term.
     private static func tasks(_ v: JSONValue?) -> [AreaTask] {
         guard case let .array(list)? = v else { return [] }
         return list.compactMap { x in
             guard case let .object(o) = x, let id = nonEmptyString(o["id"]), let title = nonEmptyString(o["title"]) else { return nil }
             let due = nonEmptyString(o["due"]).flatMap { CalendarDate.date(from: $0) != nil ? $0 : nil }
-            return AreaTask(id: id, title: title, due: due)
+            let term = string(o["term"]).flatMap(TaskTerm.init(rawValue:)) ?? .short
+            var steps: [TaskStep] = []
+            if case let .array(items)? = o["steps"] {
+                steps = items.compactMap { item in
+                    guard case let .object(s) = item, let id = nonEmptyString(s["id"]), let title = nonEmptyString(s["title"]) else { return nil }
+                    let doneAt = string(s["doneAt"]).flatMap { ExportCodec.date(fromTimestamp: $0) == nil ? nil : $0 }
+                    return TaskStep(id: id, title: title, doneAt: doneAt)
+                }
+            }
+            let doneAt = string(o["doneAt"]).flatMap { ExportCodec.date(fromTimestamp: $0) == nil ? nil : $0 }
+            return AreaTask(id: id, title: title, due: due, term: term, steps: steps, doneAt: doneAt)
         }
     }
 

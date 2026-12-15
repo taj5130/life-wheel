@@ -63,6 +63,10 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
+        # Shows the app's Documents folder (the automatic backups, Data/BackupStore.swift) in the
+        # Files app, under On My iPhone › Life Wheel, so they can be reached without the app.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         # "YES" when built with iCloud sync (Config: ICLOUD_SYNC). Read in App/AppConfig.swift.
         LifeWheelICloudSync: $(ICLOUD_SYNC)
         # Where the app leaves the widget's data (Shared/WidgetSnapshot.swift).

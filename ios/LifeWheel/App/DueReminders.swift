@@ -5,10 +5,15 @@ import UserNotifications
 /// The notifications for fading and practice areas (`Area.reminders`): a while before one is due,
 /// when it is due, and a while after. They are local notifications, laid out afresh from the areas
 /// every time the data loads, since each "Did it" moves the due date.
+///
+/// An area due by a time of day is reminded around that time. One due by the end of a day is
+/// reminded at a time of day it chooses: days before, on the day, days after.
 @MainActor
 enum DueReminders {
-    /// The lengths offered for "before" and "after", in minutes.
+    /// The lengths offered for "before" and "after", in minutes, for an area due by a time of day.
     static let choices = [15, 30, 60, 120, 180, 360, 720, 1440, 2880, 4320, 10080]
+    /// The same for an area due by the end of a day: whole days.
+    static let dayChoices = AreaReminders.dayChoices.map { $0 * 1440 }
 
     /// "15 minutes", "3 hours", "1 day", "1 week".
     static func length(_ minutes: Int) -> String {
@@ -50,14 +55,10 @@ enum DueReminders {
         var wanted: [(date: Date, request: UNNotificationRequest)] = []
         for area in areas where area.kind.isRepeating && area.reminders.isOn && !area.archived {
             guard let due = Fading.due(area) else { continue }
-            for m in area.reminders.moments(due: due) where m.date > now {
+            for m in area.reminders.moments(due: due, byEndOfDay: area.dueByEndOfDay) where m.date > now {
                 let content = UNMutableNotificationContent()
                 content.title = area.name
-                switch m.moment {
-                case .before: content.body = "Due in \(length(area.reminders.beforeMinutes))."
-                case .due: content.body = area.kind == .practice ? "Time to practise: it's due now." : "It's due now."
-                case .after: content.body = "\(length(area.reminders.afterMinutes).capitalizedFirst) overdue."
-                }
+                content.body = body(m.moment, area)
                 content.sound = .default
                 content.threadIdentifier = area.id
                 let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: m.date)
@@ -75,6 +76,29 @@ enum DueReminders {
             let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(prefix) }
             center.removePendingNotificationRequests(withIdentifiers: old)
             for r in requests { try? await center.add(r) }
+        }
+    }
+
+    /// What a reminder says under the area's name. For an area due by the end of a day it speaks
+    /// in days ("Due tomorrow.", "It's due today."), otherwise in the lengths chosen.
+    static func body(_ moment: AreaReminders.Moment, _ area: Area) -> String {
+        let r = area.reminders
+        guard area.dueByEndOfDay else {
+            switch moment {
+            case .before: return "Due in \(length(r.beforeMinutes))."
+            case .due: return area.kind == .practice ? "Time to practise: it's due now." : "It's due now."
+            case .after: return "\(length(r.afterMinutes).capitalizedFirst) overdue."
+            }
+        }
+        switch moment {
+        case .before:
+            let days = AreaReminders.days(r.beforeMinutes)
+            return days == 1 ? "Due tomorrow." : "Due in \(length(days * 1440))."
+        case .due:
+            return area.kind == .practice ? "Time to practise: it's due today." : "It's due today."
+        case .after:
+            let days = AreaReminders.days(r.afterMinutes)
+            return days == 1 ? "It was due yesterday." : "\(length(days * 1440).capitalizedFirst) overdue."
         }
     }
 

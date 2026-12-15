@@ -24,17 +24,39 @@ public struct CheckInDraft: Hashable, Sendable {
 
     /// A new draft starting from `base` (normally the latest check-in): its scores (inherited for
     /// bottom-level areas without their own) and importance, or 5 and the default importance.
-    /// With `now`, an area that fades starts at where it stands at that moment.
+    /// With `now`, an area that fades and has been done is set to where it stands (`followFading`).
     public static func new(tree: AreaTree, base: CheckIn?, date: String, now: Date? = nil) -> CheckInDraft {
         var d = CheckInDraft(date: date)
         for a in tree.areas where !tree.hasKids(a.id) {
             d.importance[a.id] = tree.ownImportance(base, a)
             d.scores[a.id] = (tree.inherited(base, a)).map { min(10, max(0, $0.rounded())) } ?? 5
-            if let now, a.kind == .fading, let v = Fading.now(a, at: now) {
-                d.scores[a.id] = min(10, max(0, v.rounded()))
-            }
         }
+        if let now { d.followFading(tree: tree, now: now) }
         return d
+    }
+
+    /// The moment a new check-in records areas that fade at: `now`, or the end of its day when it
+    /// is dated before today.
+    public func fadingMoment(now: Date, calendar: Calendar = .current) -> Date {
+        guard let noon = CalendarDate.date(from: date, calendar: calendar),
+              let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: noon)) else { return now }
+        return min(now, next.addingTimeInterval(-1))
+    }
+
+    /// Whether `a` is recorded as it stands and not rated: an area that fades and has been done,
+    /// in a new check-in. (An edit of a saved check-in keeps what was saved that day, and one that
+    /// has never been done has nothing to follow yet.)
+    public func followsFading(_ a: Area, now: Date, calendar: Calendar = .current) -> Bool {
+        editingId == nil && a.kind == .fading && Fading.now(a, at: fadingMoment(now: now, calendar: calendar)) != nil
+    }
+
+    /// Sets the score of every area that `followsFading` to where it stands, in whole numbers.
+    public mutating func followFading(tree: AreaTree, now: Date, calendar: Calendar = .current) {
+        guard editingId == nil else { return }
+        let at = fadingMoment(now: now, calendar: calendar)
+        for a in tree.areas where a.kind == .fading && !tree.hasKids(a.id) {
+            if let v = Fading.now(a, at: at) { scores[a.id] = min(10, max(0, v.rounded())) }
+        }
     }
 
     /// A draft editing `checkIn`.

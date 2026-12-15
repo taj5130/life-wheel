@@ -31,7 +31,10 @@ struct CheckInTab: View {
             .background(Palette.bg)
             .navigationTitle(model.draft?.editingId == nil ? "New check-in" : "Edit check-in")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { model.ensureDraft() }
+            .onAppear {
+                model.ensureDraft()
+                model.followFadingInDraft()
+            }
             .onChange(of: model.hasLoaded) { _, _ in model.ensureDraft() }
             .onChange(of: model.draft == nil) { _, isNil in if isNil { model.ensureDraft() } }
         }
@@ -277,7 +280,7 @@ private struct CheckInStepper: View {
                 if tree.hasKids(top.id) {
                     quickLeaves(under: top, tree: tree, live: live)
                 } else {
-                    ScoreSlider(area: top, value: draft.score(of: top), binding: scoreBinding(top))
+                    ScoreSlider(area: top, value: draft.score(of: top), binding: scoreBinding(top), style: style(top), tenLines: 1)
                 }
             }
             .opacity(tree.importance(live, top) == 0 ? 0.55 : 1)
@@ -307,7 +310,8 @@ private struct CheckInStepper: View {
                             .foregroundStyle(Palette.ink)
                             .frame(minWidth: 28, alignment: .trailing)
                     }
-                    ScoreSlider(area: row.area, value: draft.score(of: row.area), binding: scoreBinding(row.area))
+                    ScoreSlider(area: row.area, value: draft.score(of: row.area), binding: scoreBinding(row.area),
+                                style: style(row.area), tenLines: 1)
                 }
                 .opacity(Double(draft.importance(of: row.area)) == 0 ? 0.55 : 1)
             }
@@ -516,9 +520,10 @@ private struct CheckInStepper: View {
                 if openImportance == top.id {
                     ImportancePicker(area: top, selection: importanceBinding(top))
                 }
-                ScoreSlider(area: top, value: draft.score(of: top), binding: scoreBinding(top))
+                ScoreSlider(area: top, value: draft.score(of: top), binding: scoreBinding(top), style: style(top), tenLines: 4)
             } else {
                 DerivedImportance(area: top, value: tree.importance(live, top))
+                TenHint(area: top, lines: 4)
             }
         }
         .opacity(tree.importance(live, top) == 0 ? 0.55 : 1)
@@ -534,6 +539,7 @@ private struct CheckInStepper: View {
                     hasKids: tree.hasKids(row.area.id),
                     score: tree.hasKids(row.area.id) ? tree.score(live, row.area) : Optional(draft.score(of: row.area)),
                     importance: tree.hasKids(row.area.id) ? tree.importance(live, row.area) : Double(draft.importance(of: row.area)),
+                    style: style(row.area),
                     isCollapsed: collapsed.contains(row.area.id),
                     isImportanceOpen: openImportance == row.area.id,
                     onToggleCollapsed: { toggleCollapsed(row.area.id) },
@@ -602,6 +608,12 @@ private struct CheckInStepper: View {
         return out
     }
 
+    /// A new check-in does not rate an area that fades: it records where it stands.
+    private func style(_ area: Area) -> RatingStyle {
+        guard area.kind == .fading, draft.editingId == nil else { return .slider }
+        return draft.followsFading(area, now: Date()) ? .due : .sliderAndDue
+    }
+
     private func toggleCollapsed(_ id: String) {
         withAnimation(.easeInOut(duration: 0.15)) {
             if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
@@ -656,6 +668,8 @@ private struct StepRow: View {
     let score: Double?
     /// Rated for a bottom-level area, worked out for a parent.
     let importance: Double
+    /// How a bottom-level area is filled in.
+    var style: RatingStyle = .slider
     let isCollapsed: Bool
     let isImportanceOpen: Bool
     let onToggleCollapsed: () -> Void
@@ -707,13 +721,14 @@ private struct StepRow: View {
                     if !hasKids {
                         ImportanceChip(area: area, value: Int(importance), isOpen: isImportanceOpen, onTap: onToggleImportance)
                     }
+                    // Spoken where no slider says it: a parent, and an area that is not rated.
                     Text(Format.score(score))
                         .font(Typo.section.monospacedDigit())
                         .foregroundStyle(hasKids ? Palette.mut : Palette.ink)
                         .frame(minWidth: 28, alignment: .trailing)
-                        .accessibilityLabel(hasKids ? "\(area.name) score" : "")
-                        .accessibilityValue(hasKids ? Format.score(score) : "")
-                        .accessibilityHidden(!hasKids)
+                        .accessibilityLabel(hasKids || style == .due ? "\(area.name) score" : "")
+                        .accessibilityValue(hasKids || style == .due ? Format.score(score) : "")
+                        .accessibilityHidden(!hasKids && style != .due)
                 }
                 .font(Typo.body)
 
@@ -721,7 +736,9 @@ private struct StepRow: View {
                     ImportancePicker(area: area, selection: importanceBinding)
                 }
                 if !hasKids {
-                    ScoreSlider(area: area, value: score ?? 5, binding: scoreBinding)
+                    ScoreSlider(area: area, value: score ?? 5, binding: scoreBinding, style: style)
+                } else if !isCollapsed {
+                    TenHint(area: area)
                 }
             }
             .padding(.vertical, 4)
@@ -807,22 +824,137 @@ private struct ImportancePicker: View {
     }
 }
 
+/// How a bottom-level area is filled in during a check-in.
+private enum RatingStyle {
+    /// Rated with the slider.
+    case slider
+    /// Fades but has never been done, so there is nothing to follow yet: rated for now, with "Did it".
+    case sliderAndDue
+    /// Fades and has been done, in a new check-in: not rated. The check-in records where it stands
+    /// (`CheckInDraft.followFading`); the row says when it is due and has "Did it".
+    case due
+}
+
 private struct ScoreSlider: View {
     let area: Area
     let value: Double
     let binding: Binding<Double>
+    var style: RatingStyle = .slider
+    /// Lines of the area's "what a 10 looks like" shown under the slider before it is tapped.
+    var tenLines = 2
 
     var body: some View {
-        Slider(value: binding, in: 0...10, step: 1) {
-            Text("Score for \(area.name)")
+        VStack(alignment: .leading, spacing: 0) {
+            if style != .due {
+                Slider(value: binding, in: 0...10, step: 1) {
+                    Text("Score for \(area.name)")
+                }
+                .tint(Palette.pet)
+                .accessibilityLabel(area.name)
+                .accessibilityValue("\(Int(value)) out of 10")
+                // Pulled up towards its slider, so it reads as part of this area and not the next.
+                TenHint(area: area, lines: tenLines)
+                    .padding(.top, -3)
+            }
+            if style != .slider {
+                FadingLine(area: area)
+            }
         }
-        .tint(Palette.pet)
-        .accessibilityLabel(area.name)
-        .accessibilityValue("\(Int(value)) out of 10")
+    }
+}
+
+/// What a 10 looks like for the area (written on its page), so each rating is made against the same
+/// picture. A line or two; tapping shows all of it. Nothing when the area has none.
+private struct TenHint: View {
+    let area: Area
+    /// Lines shown before it is tapped.
+    var lines = 2
+    @State private var expanded = false
+
+    var body: some View {
+        if area.kind != .fading, !area.ten.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("10")
+                    .font(Typo.small.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.pet)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(Palette.pet.opacity(0.12), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                Text(expanded ? area.ten : area.tenOneLine)
+                    .font(Typo.small)
+                    .foregroundStyle(Palette.mut)
+                    .lineLimit(expanded ? nil : lines)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.bottom, 8)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("What a 10 looks like for \(area.name)")
+            .accessibilityValue(area.ten)
+        }
     }
 }
 
 // MARK: - Review
+
+/// What was ticked off since the last check-in, in the review: the latest six, and the rest on
+/// request. Something to look back on before writing the reflection.
+private struct DoneSince: View {
+    let tree: AreaTree
+    let items: [DoneItem]
+    /// The date of the check-in they are counted from; nil for a first check-in.
+    let since: String?
+    @State private var showAll = false
+
+    var body: some View {
+        let shown = showAll ? items : Array(items.prefix(6))
+        VStack(alignment: .leading, spacing: 0) {
+            Text(since.map { "Done since \(CalendarDate.display($0))" } ?? "Done so far")
+                .font(Typo.body.weight(.semibold))
+                .foregroundStyle(Palette.ink)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 4)
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, item in
+                if index > 0 { Rectangle().fill(Palette.line).frame(height: 1) }
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Palette.up)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.title)
+                            .font(Typo.body)
+                            .foregroundStyle(Palette.ink)
+                        Text(place(item))
+                            .font(Typo.small)
+                            .foregroundStyle(Palette.mut)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.vertical, 8)
+                .accessibilityElement(children: .combine)
+            }
+            if items.count > shown.count {
+                Rectangle().fill(Palette.line).frame(height: 1)
+                Button("Show all \(items.count)") {
+                    withAnimation(.easeInOut(duration: 0.2)) { showAll = true }
+                }
+                .font(Typo.body.weight(.medium))
+                .frame(minHeight: Metrics.minTouch)
+            }
+        }
+    }
+
+    /// "Health & body › Sleep", and for a step the task it is part of: "… › Sort the bedroom".
+    private func place(_ item: DoneItem) -> String {
+        (tree.path(to: item.areaId).map(\.name) + [item.taskTitle].compactMap { $0 }).joined(separator: " › ")
+    }
+}
 
 /// An area whose score or importance differs from the previous check-in.
 private struct ReviewChange: Identifiable {
@@ -891,6 +1023,11 @@ private struct ReviewStep: View {
                 }
             }
 
+            let finished = done(tree: tree, since: prev)
+            if !finished.isEmpty {
+                DoneSince(tree: tree, items: finished, since: prev?.date)
+            }
+
             VStack(alignment: .leading, spacing: 6) {
                 Text("Reflection").font(Typo.section).foregroundStyle(Palette.ink)
                 TextField("What changed since last time? What one thing will you do before the next check-in?",
@@ -907,6 +1044,16 @@ private struct ReviewStep: View {
                     .buttonStyle(SecondaryButtonStyle(foreground: Palette.acc))
             }
         }
+    }
+
+    /// What was ticked off between the check-in this one is compared with and this one (for a new
+    /// check-in, up to now): tasks, and the smaller steps of tasks still open.
+    private func done(tree: AreaTree, since prev: CheckIn?) -> [DoneItem] {
+        func moment(_ c: CheckIn) -> Date? {
+            ExportCodec.date(fromTimestamp: c.createdAt) ?? CalendarDate.date(from: c.date)
+        }
+        let edited = draft.editingId.flatMap { id in model.checkIns.first { $0.id == id } }
+        return tree.done(after: prev.flatMap(moment), until: edited.flatMap(moment))
     }
 
     private func changeRow(_ item: ReviewChange) -> some View {

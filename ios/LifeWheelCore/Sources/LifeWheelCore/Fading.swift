@@ -19,8 +19,9 @@ public enum AreaKind: String, Codable, Sendable, CaseIterable {
 
 /// How a fading area stands at a moment and over a stretch of time.
 ///
-/// You say how often it needs doing (`Area.everyDays`). It stays at 10 for that long after you do
-/// it; once it is overdue it fades, slowly at first, to 0 when it is a whole period late.
+/// You say how often it needs doing (`Area.everyDays`). It stays at 10 until it is due, that many
+/// days after the day you did it; once it is overdue it fades, slowly at first, to 0 when it is a
+/// whole period late.
 public enum Fading {
     /// The usual period for a new fading area, in days.
     public static let defaultEvery: Double = 7
@@ -40,15 +41,27 @@ public enum Fading {
         return late >= 1 ? 0 : 10 * (1 - late * late)
     }
 
-    /// When it is next due after doing it at `last`. With a time of day (`Area.dueMinute`), by
-    /// that time `everyDays` calendar days after the day it was done ("every day by 9 pm": done
-    /// any time Monday, due 9 pm Tuesday); otherwise exactly `everyDays` later.
+    /// When it is next due after doing it at `last`: on the day `everyDays` calendar days after
+    /// the day it was done, whatever the time it was done at. With a time of day
+    /// (`Area.dueMinute`), by that time ("every day by 9 pm": done any time Monday, due 9 pm
+    /// Tuesday); without one, by the end of that day, so this is the midnight that ends it (done
+    /// any time Monday, due as Tuesday turns into Wednesday).
     public static func due(after last: Date, _ area: Area, calendar: Calendar = .current) -> Date {
-        guard let minute = area.dueMinute else { return last.addingTimeInterval(area.everyDays * 86_400) }
         let days = max(1, Int(area.everyDays.rounded()))
-        let day = calendar.date(byAdding: .day, value: days, to: calendar.startOfDay(for: last)) ?? last
+        let start = calendar.startOfDay(for: last)
+        guard let minute = area.dueMinute else {
+            return calendar.date(byAdding: .day, value: days + 1, to: start)
+                ?? start.addingTimeInterval(Double(days + 1) * 86_400)
+        }
+        let day = calendar.date(byAdding: .day, value: days, to: start) ?? last
         return calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: day)
             ?? day.addingTimeInterval(Double(minute) * 60)
+    }
+
+    /// The day something due at `due` is due on, as the start of that day. Due by the end of a
+    /// day (`Area.dueByEndOfDay`), `due` is the midnight that ends it, which is the next day's.
+    public static func dueDay(_ due: Date, byEndOfDay: Bool, calendar: Calendar = .current) -> Date {
+        calendar.startOfDay(for: byEndOfDay ? due.addingTimeInterval(-1) : due)
     }
 
     private static func value(_ area: Area, last: Date, at date: Date) -> Double {
@@ -71,13 +84,19 @@ public enum Fading {
         guard span > 0 else { return 10 }
         // Sampled every few hours: plenty for something measured in days.
         let steps = max(1, Int(span / (6 * 3_600)))
+        let fade = area.fadeDays ?? area.everyDays
         var sum = 0.0
         var i = done.startIndex
-        var last: Date?
+        // The time it was last done as of each sample, with when that made it due (worked out
+        // once for each time it was done, not for each sample).
+        var last: (done: Date, due: Date)?
         for k in 0...steps {
             let t = start.addingTimeInterval(span * Double(k) / Double(steps))
-            while i < done.endIndex, done[i] <= t { last = done[i]; i += 1 }
-            if let last { sum += value(area, last: last, at: t) }
+            while i < done.endIndex, done[i] <= t {
+                last = (done[i], due(after: done[i], area))
+                i += 1
+            }
+            if let last { sum += value(at: t, last: last.done, due: last.due, fade: fade) }
         }
         return sum / Double(steps + 1)
     }
@@ -101,6 +120,11 @@ public enum Fading {
     public static func due(_ area: Area) -> Date? {
         area.doneAt.max().map { due(after: $0, area) }
     }
+}
+
+public extension Area {
+    /// Due by the end of a day: it has no time of day to be done by (`dueMinute`).
+    var dueByEndOfDay: Bool { dueMinute == nil }
 }
 
 /// The stretch of time the wheel shows.
