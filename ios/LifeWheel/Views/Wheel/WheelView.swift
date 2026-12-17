@@ -60,8 +60,9 @@ struct WheelView: View {
         let picks = PaletteStore.shared.picks
         let fill = PaletteStore.shared.fill
         let colouring = PaletteStore.shared.colouring
+        let length = PaletteStore.shared.length
         GeometryReader { geo in
-            let _ = (picks, fill, colouring, dimmed)
+            let _ = (picks, fill, colouring, length, dimmed)
             let layout = layout(scope, geo.size)
             Group {
                 if settled != route, let morph = morph(from: settled, to: route, size: geo.size) {
@@ -286,7 +287,8 @@ private struct WheelMorph: View, Animatable {
 
         // Slices.
         var drawn: [(WheelLayout.Slice, Double, Double)] = []
-        for s in outerSlices where (s.score ?? 0) > 0 && s.end > s.start {
+        let length = WheelPainter.SliceLength(o)
+        for s in outerSlices where length.value(s) != nil {
             if let t = innerById[s.leafId], moving.contains(s) {
                 drawn.append((s, lerp(s.start, t.start + turn), lerp(s.end, t.end + turn)))
             } else if outside(s.start, s.end) {
@@ -295,7 +297,7 @@ private struct WheelMorph: View, Animatable {
             }
         }
         for (s, a0, a1) in drawn {
-            let ro = o.radius(s.score ?? 0) * k
+            let ro = o.radius(length.value(s) ?? 0) * k
             context.fill(WheelPainter.sector(o, ri: o.r0 * k, ro: ro, a0: a0, a1: a1),
                          with: paint.shading(s, centre: centre, r0: o.r0 * k, R: R))
         }

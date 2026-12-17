@@ -132,6 +132,13 @@ struct WheelTab: View {
                 .font(Typo.small)
                 .foregroundStyle(Palette.mut)
         }
+        Picker("Length by", selection: Binding(get: { PaletteStore.shared.length }, set: { by in
+            withAnimation(.easeInOut(duration: 0.25)) { PaletteStore.shared.setLength(by) }
+            WidgetCenter.shared.reloadAllTimelines()
+        })) {
+            ForEach(WheelColouring.allCases) { Text("Length by " + $0.title.lowercased()).tag($0) }
+        }
+        .pickerStyle(.segmented)
         // Solid is already the focus colours, so there is nothing to switch between.
         if PaletteStore.shared.fill == .gradient {
             Picker("Colour by", selection: Binding(get: { PaletteStore.shared.colouring }, set: { by in
@@ -243,10 +250,10 @@ struct WheelLegend: View {
         .foregroundStyle(Palette.mut)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(PaletteStore.shared.fill == .gradient && PaletteStore.shared.colouring == .priority
-            ? "Legend: wedge width is importance, fill is score. Each slice's colour comes from its focus priority, as on the bars in Where to focus. Tap a sliced wedge to open it."
+            ? (PaletteStore.shared.length == .priority ? "Legend: wedge width is importance, length is focus priority." : "Legend: wedge width is importance, length is score.") + " Each slice's colour comes from its focus priority, as on the bars in Where to focus. Tap a sliced wedge to open it."
             : PaletteStore.shared.fill == .gradient
-            ? "Legend: wedge width is importance, fill is score. Each slice's colour comes from its score on your colour scale, shown from 0 to 10. Tap a sliced wedge to open it."
-            : "Legend: wedge width is importance, fill is score. Red is where to focus now, orange is worth working on too, blue is fine. Tap a sliced wedge to open it.")
+            ? (PaletteStore.shared.length == .priority ? "Legend: wedge width is importance, length is focus priority." : "Legend: wedge width is importance, length is score.") + " Each slice's colour comes from its score on your colour scale, shown from 0 to 10. Tap a sliced wedge to open it."
+            : (PaletteStore.shared.length == .priority ? "Legend: wedge width is importance, length is focus priority." : "Legend: wedge width is importance, length is score.") + " Red is where to focus now, orange is worth working on too, blue is fine. Tap a sliced wedge to open it.")
     }
 
     private var width: some View {
@@ -254,7 +261,9 @@ struct WheelLegend: View {
             RoundedRectangle(cornerRadius: 2, style: .continuous)
                 .fill(Palette.fine)
                 .frame(width: 16, height: 8)
-            Text("Width = importance, fill = score")
+            Text(PaletteStore.shared.length == .priority
+                 ? "Width = importance, length = priority"
+                 : "Width = importance, length = score")
         }
     }
 

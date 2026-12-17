@@ -595,10 +595,10 @@ final class AppModel {
 
     /// Adds a task to do. False if it has no name or could not be saved.
     @discardableResult
-    func addTask(to area: Area, title: String, due: String?, term: TaskTerm = .short) async -> Bool {
+    func addTask(to area: Area, title: String, due: String?, term: TaskTerm = .short, importance: Int? = nil) async -> Bool {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return false }
-        let task = AreaTask(id: Records.newId(), title: title, due: due, term: term)
+        let task = AreaTask(id: Records.newId(), title: title, due: due, term: term, importance: importance)
         return await changeTasks(of: area, failure: "Could not save that task.") { $0 + [task] } != nil
     }
 

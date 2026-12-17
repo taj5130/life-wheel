@@ -14,6 +14,8 @@ struct QuickAddSheet: View {
     /// The area picked in the sheet; "" until one is, and the task goes to `startingArea`.
     @State private var pickedAreaId = ""
     @State private var term: TaskTerm = .short
+    /// Its own importance; nil until it is changed, and the task follows its area's.
+    @State private var importance: Int?
     @State private var hasDue = false
     @State private var due = Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date()
     @FocusState private var titleFocused: Bool
@@ -48,6 +50,15 @@ struct QuickAddSheet: View {
                                 .multilineTextAlignment(.trailing)
                         }
                     }
+                    Stepper(value: Binding(get: { importance ?? areaImportance },
+                                           set: { importance = $0 }), in: 0...5) {
+                        LabeledContent("Importance") {
+                            Text("\(importance ?? areaImportance)")
+                                .monospacedDigit()
+                                .foregroundStyle(importance == nil ? Palette.mut : Palette.ink)
+                        }
+                    }
+                    .accessibilityValue("\(importance ?? areaImportance)" + (importance == nil ? ", same as \(area?.name ?? "its area")" : ""))
                     Picker("Term", selection: $term) {
                         ForEach(TaskTerm.allCases) { t in Text(t.title).tag(t) }
                     }
@@ -89,11 +100,20 @@ struct QuickAddSheet: View {
         return model.tree.path(to: areaId).map(\.name).joined(separator: " › ")
     }
 
+    /// The area's importance now, which a new task starts at.
+    private var areaImportance: Int {
+        guard let area else { return 0 }
+        return Int(model.tree.importance(model.latest, area).rounded())
+    }
+
     /// What will happen to it, in a line.
     private var note: String {
         guard let area else { return "" }
         if term == .short {
-            return "It ranks in Where to focus with \(area.name)" + (hasDue ? ", and climbs as its due date gets close." : ".")
+            let with = importance == nil
+                ? "It ranks in Where to focus with \(area.name)'s importance"
+                : "It ranks in Where to focus at importance \(importance!), against how \(area.name) is doing"
+            return with + (hasDue ? ", and climbs as its due date gets close." : ".")
         }
         return "It waits under For later, and on \(area.name)'s page, "
             + (hasDue ? "until two weeks before it is due." : "until you make it short term or give it a due date.")
@@ -104,7 +124,7 @@ struct QuickAddSheet: View {
         let name = title
         let dueDay = hasDue ? CalendarDate.string(from: due) : nil
         Task {
-            if await model.addTask(to: area, title: name, due: dueDay, term: term) {
+            if await model.addTask(to: area, title: name, due: dueDay, term: term, importance: importance) {
                 lastAreaId = area.id
                 model.showToast("Added to \(area.name)")
                 dismiss()

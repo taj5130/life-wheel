@@ -880,10 +880,18 @@ struct TaskEditLine: View {
                             HStack(spacing: 6) {
                                 dueMenu
                                 Text("·").font(Typo.small).foregroundStyle(Palette.mut).accessibilityHidden(true)
+                                importanceMenu
+                                Text("·").font(Typo.small).foregroundStyle(Palette.mut).accessibilityHidden(true)
                                 stepsNote
+                            }
+                            HStack(spacing: 6) {
+                                dueMenu
+                                Text("·").font(Typo.small).foregroundStyle(Palette.mut).accessibilityHidden(true)
+                                importanceMenu
                             }
                             VStack(alignment: .leading, spacing: 2) {
                                 dueMenu
+                                importanceMenu
                                 stepsNote
                             }
                         }
@@ -950,6 +958,26 @@ struct TaskEditLine: View {
                 .allowsTightening(true)
                 .multilineTextAlignment(.leading)
         }
+    }
+
+    /// "Importance 3": its own, or its area's in grey until it is given one. Picks 0–5, or back to
+    /// following the area.
+    private var importanceMenu: some View {
+        let areaValue = Int(model.tree.importance(model.latest, area).rounded())
+        return Menu {
+            Picker("Importance", selection: Binding(get: { task.importance ?? -1 }, set: { v in
+                Task { await model.changeTask(task.id, in: area) { $0.importance = v < 0 ? nil : v } }
+            })) {
+                Text("Same as \(area.name) (\(areaValue))").tag(-1)
+                ForEach((0...5).reversed(), id: \.self) { Text("\($0)").tag($0) }
+            }
+        } label: {
+            Text("Importance \(task.importance ?? areaValue)")
+                .font(Typo.small)
+                .foregroundStyle(task.importance == nil ? Palette.mut : Palette.ink)
+                .allowsTightening(true)
+        }
+        .accessibilityLabel("Importance \(task.importance ?? areaValue)" + (task.importance == nil ? ", same as \(area.name)" : ""))
     }
 
     /// "1 of 3 done" for a task with steps; for a plain one, the way to give it some.

@@ -78,6 +78,10 @@ public struct WheelLayout: Sendable {
     public let r0: Double
     public let wedges: [Wedge]
     public let labels: [Label]
+    /// The highest focus priority of any rated bottom-level area on the whole wheel, whatever
+    /// level is shown: what a slice's length is measured against when the wheel shows priority, so
+    /// opening an area keeps the scale.
+    public let topPriority: Double
     /// Areas at this level left off the wheel at importance 0.
     public let zeroAreas: [Area]
     /// All areas at this level (to tell "no areas" from "all at importance 0").
@@ -119,6 +123,8 @@ public struct WheelLayout: Sendable {
         centre = tree.scopeScore(c, scopeId)
 
         let focus = tree.focus(c, p, scope: scopeId)
+        topPriority = (scopeId == nil ? focus : tree.focus(c, p, scope: nil))
+            .filter { $0.score != nil }.map(\.priority).max() ?? 0
         let hotLeaves = Set(focus.filter { $0.hot }.map { $0.areaId })
         let hotWedges = Set(focus.filter { $0.hot }.map { $0.branchId })
         let warmLeaves = Set(focus.filter { $0.warm }.map { $0.areaId })

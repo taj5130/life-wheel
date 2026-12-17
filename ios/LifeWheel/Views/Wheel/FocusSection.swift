@@ -340,17 +340,7 @@ struct TaskRowView: View {
     var body: some View {
         let path = tree.path(to: row.areaId).map(\.name)
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Button(action: onComplete) {
-                    Image(systemName: "circle")
-                        .font(Typo.body.weight(.semibold))
-                        .foregroundStyle(Palette.mut)
-                        .frame(minWidth: Metrics.minTouch, minHeight: Metrics.minTouch, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Tick off \(row.task.nextTitle)")
-
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Button {
                         onDrill(row.branchId)
@@ -373,14 +363,15 @@ struct TaskRowView: View {
                             .multilineTextAlignment(.leading)
                     }
                 }
-                // All the width the due date leaves: next to a spacer, the text would be offered
+                // All the width the importance leaves: next to a spacer, the text would be offered
                 // only part of it and wrap early.
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: onToggle) {
                     HStack(spacing: 6) {
-                        Text(dueText)
+                        // As on an area's row, less the score a task doesn't have.
+                        Text("importance \(Format.importance(row.importance))")
                             .font(Typo.small)
-                            .foregroundStyle((row.urgency ?? 0) >= 10 ? Palette.acc : Palette.mut)
+                            .foregroundStyle(Palette.mut)
                         Image(systemName: "chevron.down")
                             .imageScale(.small)
                             .foregroundStyle(Palette.mut)
@@ -390,7 +381,8 @@ struct TaskRowView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(row.task.nextTitle), \(dueText)")
+                .accessibilityLabel("\(row.task.nextTitle), importance \(Format.importance(row.importance))"
+                                    + (row.task.importance == nil ? ", \(area.name)'s" : "") + ", " + dueLabel)
                 .accessibilityHint("Shows how it is ranked")
             }
             .font(Typo.body)
@@ -405,6 +397,29 @@ struct TaskRowView: View {
             }
             .frame(height: 6)
             .accessibilityHidden(true)
+
+            // Under the bar, as on a repeating area's row: when it is due, and Did it.
+            HStack(spacing: 8) {
+                if let due = dueDate {
+                    HStack(spacing: 4) {
+                        Image(systemName: "hourglass")
+                        Text(dueText(due))
+                    }
+                    .font(Typo.small.weight(.medium))
+                    .foregroundStyle((row.urgency ?? 0) >= 10 ? Palette.acc : Palette.mut)
+                    .accessibilityHidden(true)
+                }
+                Spacer(minLength: 4)
+                Button(action: onComplete) {
+                    Label("Did it", systemImage: "checkmark")
+                        .font(Typo.small.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(Palette.pet)
+                .accessibilityLabel("Did \(row.task.nextTitle)")
+            }
+            .frame(minHeight: 32)
 
             if isExpanded {
                 Text(formula).font(Typo.small).foregroundStyle(Palette.mut)
@@ -423,24 +438,31 @@ struct TaskRowView: View {
         row.task.nextStepPlace.map { "\($0) in \(row.task.title)" } ?? row.task.allStepsDone
     }
 
-    private var dueText: String {
-        guard let due = row.task.due, let days = CalendarDate.daysBetween(CalendarDate.today(), due) else { return "No due date" }
-        switch days {
-        case ..<(-1): return "\(-days) days overdue"
-        case -1: return "Due yesterday"
-        case 0: return "Due today"
-        case 1: return "Due tomorrow"
-        default: return "Due in \(days) days"
-        }
+    /// The midnight that ends its due day: a task is due by the end of the day, as a repeating
+    /// area with no time set is. Nil with no due date.
+    private var dueDate: Date? {
+        guard let due = row.task.due, let day = CalendarDate.date(from: due) else { return nil }
+        let start = Calendar.current.startOfDay(for: day)
+        return Calendar.current.date(byAdding: .day, value: 1, to: start)
     }
 
+    private var dueLabel: String { dueDate.map { dueText($0) } ?? "No due date" }
+
     private var formula: String {
-        if row.importance == 0 { return "\(area.name) has importance 0: not counted right now" }
+        let own = row.task.importance != nil
+        if row.importance == 0 {
+            return own ? "Its importance is 0: not counted right now" : "\(area.name) has importance 0: not counted right now"
+        }
+        let whose = own ? "its own importance" : "\(area.name)'s importance"
         if row.task.term != .short, let u = row.urgency {
-            return "\(row.task.term.title), so only its due date counts: \(area.name)'s importance \(Format.importance(row.importance)) × due soon \(Format.score(u)) = \(Format.score(row.priority))"
+            return "\(row.task.term.title), so only its due date counts: \(whose) \(Format.importance(row.importance)) × due soon \(Format.score(u)) = \(Format.score(row.priority))"
         }
         if let u = row.urgency, u > row.gap {
-            return "\(area.name)'s importance \(Format.importance(row.importance)) × due soon \(Format.score(u)) = \(Format.score(row.priority))"
+            return "\(own ? "Its own importance" : "\(area.name)'s importance") \(Format.importance(row.importance)) × due soon \(Format.score(u)) = \(Format.score(row.priority))"
+        }
+        if own {
+            return "Its own importance \(Format.importance(row.importance)) × (10 − \(area.name)'s \(Format.score(10 - row.gap))) = \(Format.score(row.priority))"
+                + (row.task.due == nil ? "" : ". It climbs as the due date gets close.")
         }
         return "Ranked with \(area.name): importance \(Format.importance(row.importance)) × (10 − \(Format.score(10 - row.gap))) = \(Format.score(row.priority))"
             + (row.task.due == nil ? "" : ". It climbs as the due date gets close.")

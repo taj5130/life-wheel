@@ -29,6 +29,28 @@ final class TasksTests: XCTestCase {
         XCTAssertEqual(tree.taskRows(c, scope: "h", today: "2026-12-12").first?.branchId, "s")
     }
 
+    func testOwnImportanceStandsInForTheArea() throws {
+        let health = Area(id: "h", parentId: nil, name: "Health", sortOrder: 0, defaultImportance: 4)
+        var sleep = Area(id: "s", parentId: "h", name: "Sleep", sortOrder: 0, defaultImportance: 4)
+        sleep.allTasks = [AreaTask(id: "plain", title: "New pillow"),
+                          AreaTask(id: "big", title: "Sleep study", importance: 5),
+                          AreaTask(id: "small", title: "Night light", importance: 1)]
+        let tree = AreaTree([health, sleep])
+        let c = CheckIn(id: "c", date: "2026-12-10", createdAt: "", items: ["s": CheckInItem(score: 7, importance: 4)])
+        let rows = tree.taskRows(c, today: "2026-12-12")
+        XCTAssertEqual(rows.map(\.id), ["big", "plain", "small"])
+        XCTAssertEqual(rows.map(\.priority), [15, 12, 3])
+        XCTAssertEqual(AreaTask(id: "x", title: "x", importance: 9).importance, 5)
+
+        let a = ExportArea(id: "a", parentId: nil, name: "Home", sortOrder: 0, defaultImportance: 3,
+                           archivedAt: nil, createdAt: "2026-12-12T00:00:00Z", updatedAt: "2026-12-12T00:00:00Z",
+                           tasks: sleep.allTasks)
+        let back = try ExportCodec.decode(ExportCodec.encode(ExportFile(exportedAt: "2026-12-12T00:00:00Z", areas: [a], checkIns: [])))
+        XCTAssertEqual(back.areas.first?.tasks.map(\.importance), [nil, 5, 1])
+        let stored = try JSONDecoder().decode([AreaTask].self, from: JSONEncoder().encode(sleep.allTasks))
+        XCTAssertEqual(stored, sleep.allTasks)
+    }
+
     func testExportRoundTrip() throws {
         let a = ExportArea(id: "a", parentId: nil, name: "Home", sortOrder: 0, defaultImportance: 3,
                            archivedAt: nil, createdAt: "2026-12-12T00:00:00Z", updatedAt: "2026-12-12T00:00:00Z",

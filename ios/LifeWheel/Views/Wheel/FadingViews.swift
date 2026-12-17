@@ -64,7 +64,7 @@ struct PracticeLine: View {
 /// day, "Due today by 9:00 PM" and "Overdue since 9:00 PM". Without one it is due by the end of a
 /// day (`due` is the midnight that ends it), which the day by itself says: "Due today" is any
 /// time today.
-private func dueText(_ due: Date, timed: Bool = false) -> String {
+func dueText(_ due: Date, timed: Bool = false) -> String {
     let cal = Calendar.current
     let now = Date()
     let day = Fading.dueDay(due, byEndOfDay: !timed, calendar: cal)

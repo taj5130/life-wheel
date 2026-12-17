@@ -288,6 +288,7 @@ public enum ExportCodec {
                 var o: [(String, Out)] = [("id", .string(t.id)), ("title", .string(t.title))]
                 if let due = t.due { o.append(("due", .string(due))) }
                 if t.term != .short { o.append(("term", .string(t.term.rawValue))) }
+                if let i = t.importance { o.append(("importance", .int(i))) }
                 if !t.steps.isEmpty {
                     o.append(("steps", .array(t.steps.map { s in
                         var step: [(String, Out)] = [("id", .string(s.id)), ("title", .string(s.title))]
@@ -633,6 +634,7 @@ public enum ExportCodec {
             guard case let .object(o) = x, let id = nonEmptyString(o["id"]), let title = nonEmptyString(o["title"]) else { return nil }
             let due = nonEmptyString(o["due"]).flatMap { CalendarDate.date(from: $0) != nil ? $0 : nil }
             let term = string(o["term"]).flatMap(TaskTerm.init(rawValue:)) ?? .short
+            let importance = integer(o["importance"]).flatMap { (0...5).contains($0) ? $0 : nil }
             var steps: [TaskStep] = []
             if case let .array(items)? = o["steps"] {
                 steps = items.compactMap { item in
@@ -642,7 +644,7 @@ public enum ExportCodec {
                 }
             }
             let doneAt = string(o["doneAt"]).flatMap { ExportCodec.date(fromTimestamp: $0) == nil ? nil : $0 }
-            return AreaTask(id: id, title: title, due: due, term: term, steps: steps, doneAt: doneAt)
+            return AreaTask(id: id, title: title, due: due, term: term, importance: importance, steps: steps, doneAt: doneAt)
         }
     }
 

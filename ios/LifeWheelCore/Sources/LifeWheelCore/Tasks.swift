@@ -86,6 +86,9 @@ public struct AreaTask: Hashable, Codable, Sendable, Identifiable {
     /// Short-term tasks are ranked in the focus list; medium- and long-term ones wait on the area's
     /// page until their due date is near (see `ranks`).
     public var term: TaskTerm
+    /// Its own importance, 0 to 5, set when it is added or later; nil follows its area's importance.
+    /// It stands in for the area's importance when the task is ranked.
+    public var importance: Int?
     /// The steps of a task that has been split into several, in the order to do them; empty for a
     /// plain task. The focus list shows such a task as its next step.
     public var steps: [TaskStep]
@@ -94,12 +97,13 @@ public struct AreaTask: Hashable, Codable, Sendable, Identifiable {
 
     public var done: Bool { doneAt != nil }
 
-    public init(id: String, title: String, due: String? = nil, term: TaskTerm = .short, steps: [TaskStep] = [],
-                doneAt: String? = nil) {
+    public init(id: String, title: String, due: String? = nil, term: TaskTerm = .short, importance: Int? = nil,
+                steps: [TaskStep] = [], doneAt: String? = nil) {
         self.id = id
         self.title = title
         self.due = due
         self.term = term
+        self.importance = importance.map { min(5, max(0, $0)) }
         self.steps = steps
         self.doneAt = doneAt
     }
@@ -153,7 +157,7 @@ public struct AreaTask: Hashable, Codable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, due, term, steps, doneAt
+        case id, title, due, term, importance, steps, doneAt
     }
 
     /// A step that cannot be read is left out without losing the others.
@@ -170,6 +174,8 @@ public struct AreaTask: Hashable, Codable, Sendable, Identifiable {
         title = try c.decode(String.self, forKey: .title)
         due = try c.decodeIfPresent(String.self, forKey: .due)
         term = ((try? c.decodeIfPresent(String.self, forKey: .term)) ?? nil).flatMap(TaskTerm.init(rawValue:)) ?? .short
+        // One stored before tasks had their own follows its area, as does one out of range.
+        importance = ((try? c.decodeIfPresent(Int.self, forKey: .importance)) ?? nil).flatMap { (0...5).contains($0) ? $0 : nil }
         steps = ((try? c.decodeIfPresent([Lenient<TaskStep>].self, forKey: .steps)) ?? nil)?.compactMap(\.value) ?? []
         // A done time that is not a timestamp is ignored: the task is to do.
         doneAt = ((try? c.decodeIfPresent(String.self, forKey: .doneAt)) ?? nil)
@@ -184,6 +190,7 @@ public struct AreaTask: Hashable, Codable, Sendable, Identifiable {
         try c.encode(title, forKey: .title)
         try c.encodeIfPresent(due, forKey: .due)
         if term != .short { try c.encode(term.rawValue, forKey: .term) }
+        try c.encodeIfPresent(importance, forKey: .importance)
         if !steps.isEmpty { try c.encode(steps, forKey: .steps) }
         try c.encodeIfPresent(doneAt, forKey: .doneAt)
     }
@@ -208,7 +215,7 @@ public struct TaskRow: Hashable, Sendable, Identifiable {
     public let areaId: String
     /// The area at the scope's level that holds it (its wedge on the wheel).
     public let branchId: String
-    /// The area's importance.
+    /// The importance it is ranked with: its own (`AreaTask.importance`), else its area's.
     public let importance: Double
     /// The area's gap below 10 (0 when it has no score).
     public let gap: Double
@@ -317,9 +324,10 @@ public extension AreaTree {
             } else {
                 branch = path.first?.id ?? a.id
             }
-            let w = importance(c, a)
+            let areaImportance = importance(c, a)
             let gap = score(c, a).map { max(0, 10 - $0) } ?? 0
             for t in a.tasks {
+                let w = t.importance.map(Double.init) ?? areaImportance
                 let u = Tasks.urgency(due: t.due, today: today)
                 rows.append(TaskRow(task: t, areaId: a.id, branchId: branch, importance: w, gap: gap,
                                     urgency: u, priority: w * (t.term == .short ? max(gap, u ?? 0) : u ?? 0)))

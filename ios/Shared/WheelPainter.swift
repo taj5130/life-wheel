@@ -54,13 +54,34 @@ enum WheelPainter {
         }
     }
 
-    /// One filled sector per leaf slice, radius by the leaf's score; red for an area to focus on.
+    /// How far out a slice reaches, on the 0–10 scale of `WheelLayout.radius`: its score, or with
+    /// length set to Priority, its focus priority against the top one on the whole wheel
+    /// (`WheelLayout.topPriority`), so that slice reaches the rim and opening an area keeps the
+    /// scale. `nil` draws nothing.
+    struct SliceLength {
+        private let byPriority: Bool
+        private let top: Double
+
+        init(_ l: WheelLayout) {
+            byPriority = PaletteStore.shared.length == .priority
+            top = l.topPriority
+        }
+
+        func value(_ s: WheelLayout.Slice) -> Double? {
+            guard let v = s.score, s.end > s.start else { return nil }
+            let len = byPriority ? (top > 0 ? 10 * s.priority / top : 0) : v
+            return len > 0 ? len : nil
+        }
+    }
+
+    /// One filled sector per leaf slice, radius by the leaf's score (or priority, see `SliceLength`).
     static func drawWedges(_ context: GraphicsContext, _ l: WheelLayout) {
         let paint = SlicePaint(context.environment)
+        let length = SliceLength(l)
         let centre = CGPoint(x: l.cx, y: l.cy)
         for w in l.wedges {
             for s in w.slices {
-                guard let v = s.score, v > 0, s.end > s.start else { continue }
+                guard let v = length.value(s) else { continue }
                 context.fill(sector(l, ri: l.r0, ro: l.radius(v), a0: s.start, a1: s.end),
                              with: paint.shading(s, centre: centre, r0: l.r0, R: l.R))
             }

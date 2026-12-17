@@ -85,6 +85,8 @@ final class PaletteStore {
     private(set) var fill: WheelFill = .solid
     /// What a slice's colour says when the fill is By score.
     private(set) var colouring: WheelColouring = .score
+    /// What a slice's length (how far it reaches out) says: its score, or its focus priority.
+    private(set) var length: WheelColouring = .score
     /// The By score colour scale, sorted by score; `nil` until you change it from the default.
     private(set) var customScale: [ScaleStop]?
     /// The By score colour scale in use, sorted by score.
@@ -108,6 +110,8 @@ final class PaletteStore {
         if f != fill { fill = f }
         let by = defaults.string(forKey: Self.colouringKey).flatMap(WheelColouring.init(rawValue:)) ?? .score
         if by != colouring { colouring = by }
+        let len = defaults.string(forKey: Self.lengthKey).flatMap(WheelColouring.init(rawValue:)) ?? .score
+        if len != length { length = len }
         let s = defaults.data(forKey: Self.scaleKey).flatMap { try? JSONDecoder().decode([ScaleStop].self, from: $0) }
         if s != customScale { customScale = s.flatMap { $0.count >= 2 ? $0 : nil } }
         let sets = defaults.data(forKey: Self.setsKey).flatMap { try? JSONDecoder().decode([SavedSet].self, from: $0) } ?? []
@@ -145,6 +149,14 @@ final class PaletteStore {
     }
 
     private static let colouringKey = "palette.colouring"
+
+    func setLength(_ l: WheelColouring) {
+        guard l != length else { return }
+        length = l
+        defaults.set(l.rawValue, forKey: Self.lengthKey)
+    }
+
+    private static let lengthKey = "palette.length"
 
     func set(_ role: PaletteRole, _ hex: UInt32) {
         guard picks[role] != hex else { return }
