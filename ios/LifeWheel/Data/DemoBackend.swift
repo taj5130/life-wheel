@@ -308,7 +308,7 @@ final class DemoBackend: Backend, @unchecked Sendable {
               ten: "We talk properly every day, and one evening a week is just ours."),
             a("time", "love", "Quality time", 0, 5,
               ten: "One evening a week that's just ours, phones away, and a trip together every season.",
-              tasks: [AreaTask(id: "t-date", title: "Plan Friday's date night", due: day(2))]),
+              tasks: [AreaTask(id: "t-date", title: "Plan a date night this weekend", due: day(2))]),
             a("talk", "love", "Communication", 1, 4),
             a("fun2", "love", "Adventures together", 2, 2),
 
