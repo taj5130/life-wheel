@@ -78,3 +78,8 @@ Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBU
 
 Life Wheel is free, with no ads, and it stays that way. If it helps you, you can support it through
 [my site](https://taj5130.github.io/#support).
+
+## License
+
+The code is under the [MIT License](LICENSE): use it, change it and build on it. Please give your own
+version a different name and icon, so people can tell it apart from Life Wheel on the App Store.
